@@ -45,7 +45,7 @@ class ApplyCalculationSnapshotServiceTest {
     void firstApplicationWritesExactMovementsAndOutboxWithinTransaction() {
         var snapshot = snapshot();
         var fixture = fixture(3);
-        var result = fixture.service.apply(command(snapshot, "idem-1"));
+        var result = fixture.apply(command(snapshot, "idem-1"));
 
         assertInstanceOf(CalculationApplicationPort.Applied.class, result);
         assertEquals(1, fixture.work.movementWrites);
@@ -60,8 +60,8 @@ class ApplyCalculationSnapshotServiceTest {
         var fixture = fixture(3);
         var command = command(snapshot(), "idem-1");
 
-        var first = fixture.service.apply(command);
-        var replay = fixture.service.apply(command);
+        var first = fixture.apply(command);
+        var replay = fixture.apply(command);
 
         assertInstanceOf(CalculationApplicationPort.Applied.class, first);
         assertInstanceOf(CalculationApplicationPort.AlreadyApplied.class, replay);
@@ -74,7 +74,7 @@ class ApplyCalculationSnapshotServiceTest {
     void reusingIdempotencyKeyForDifferentSnapshotReturnsConflict() {
         var fixture = fixture(3);
         var original = snapshot();
-        fixture.service.apply(command(original, "idem-1"));
+        fixture.apply(command(original, "idem-1"));
         var changed = CalculationSnapshot.create("tenant-1", "company-1", "calc-2", "agreement-1", 3, "close-1",
                 LocalDate.parse("2026-01-01"), LocalDate.parse("2026-01-31"),
                 Instant.parse("2026-02-01T00:00:00Z"), "algorithm", "1", "policy", "v2",
@@ -83,7 +83,7 @@ class ApplyCalculationSnapshotServiceTest {
                 List.of(new CalculationSnapshot.AllocationLine("party-a", new BigDecimal("100"), "nisbah", "1")),
                 List.of("close-evidence"));
 
-        var conflict = fixture.service.apply(command(changed, "idem-1"));
+        var conflict = fixture.apply(command(changed, "idem-1"));
 
         assertInstanceOf(CalculationApplicationPort.Conflict.class, conflict);
         assertEquals(1, fixture.work.movementWrites);
@@ -93,7 +93,7 @@ class ApplyCalculationSnapshotServiceTest {
     void staleAgreementRevisionIsRejectedBeforeAnyWrite() {
         var fixture = fixture(2);
         assertThrows(ApplyCalculationSnapshotService.ApplicationRejectedException.class,
-                () -> fixture.service.apply(command(snapshot(), "idem-1")));
+                () -> fixture.apply(command(snapshot(), "idem-1")));
         assertEquals(0, fixture.work.movementWrites);
     }
 
@@ -102,7 +102,7 @@ class ApplyCalculationSnapshotServiceTest {
         var fixture = fixture(3);
         fixture.actor = "another-actor";
         assertThrows(ApplyCalculationSnapshotService.ApplicationRejectedException.class,
-                () -> fixture.service.apply(command(snapshot(), "idem-1")));
+                () -> fixture.apply(command(snapshot(), "idem-1")));
         assertEquals(0, fixture.work.movementWrites);
     }
 
@@ -129,8 +129,12 @@ class ApplyCalculationSnapshotServiceTest {
                     () -> "application-" + ids.incrementAndGet());
         }
 
-        // Set by each test fixture immediately before applying, through a stable evidence lookup.
         String currentHash = "";
+
+        CalculationApplicationPort.ApplyCalculationResult apply(ApplyCalculationSnapshot command) {
+            currentHash = command.calculation().contentHash();
+            return service.apply(command);
+        }
     }
 
     private static final class FakeWork implements ApplyCalculationSnapshotService.Work {
