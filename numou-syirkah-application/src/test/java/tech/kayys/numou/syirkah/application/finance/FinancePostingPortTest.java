@@ -27,7 +27,7 @@ class FinancePostingPortTest {
         facts.clear();
 
         assertEquals(1, intent.facts().size());
-        assertEquals("movement-1", intent.facts().getFirst().sourceMovementId());
+        assertEquals("movement-1", intent.facts().get(0).sourceMovementId());
         assertThrows(UnsupportedOperationException.class, () -> intent.facts().clear());
     }
 
