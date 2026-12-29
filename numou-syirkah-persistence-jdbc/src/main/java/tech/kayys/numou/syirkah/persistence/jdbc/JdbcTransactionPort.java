@@ -10,6 +10,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
+import java.sql.Timestamp;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
@@ -120,7 +121,7 @@ public final class JdbcTransactionPort implements TransactionPort {
                     statement.setString(11, allocation.allocationBasis());
                     statement.setString(12, allocation.allocationRatio());
                     statement.setString(13, snapshot.contentHash());
-                    statement.setObject(14, occurredAt);
+                    statement.setTimestamp(14, Timestamp.from(occurredAt));
                     statement.addBatch();
                 }
                 if (!snapshot.allocations().isEmpty()) statement.executeBatch();
@@ -152,7 +153,7 @@ public final class JdbcTransactionPort implements TransactionPort {
                 statement.setString(9, record.policyVersion());
                 statement.setString(10, record.approvalId());
                 statement.setString(11, record.appliedBy());
-                statement.setObject(12, record.appliedAt());
+                statement.setTimestamp(12, Timestamp.from(record.appliedAt()));
                 statement.setLong(13, record.aggregateSequence());
                 statement.executeUpdate();
             } catch (SQLException failure) {
@@ -176,7 +177,7 @@ public final class JdbcTransactionPort implements TransactionPort {
                 statement.setString(4, record.requestFingerprint());
                 statement.setString(5, record.applicationId());
                 statement.setLong(6, record.aggregateSequence());
-                statement.setObject(7, clock.instant());
+                statement.setTimestamp(7, Timestamp.from(clock.instant()));
                 statement.executeUpdate();
             } catch (SQLException failure) {
                 throw persistence("Unable to persist Syirkah idempotency record", failure);
@@ -216,7 +217,7 @@ public final class JdbcTransactionPort implements TransactionPort {
                 statement.setString(7, "SyirkahCalculationApplied");
                 statement.setInt(8, 1);
                 statement.setString(9, payload);
-                statement.setObject(10, event.occurredAt());
+                statement.setTimestamp(10, Timestamp.from(event.occurredAt()));
                 statement.executeUpdate();
             } catch (SQLException failure) {
                 throw persistence("Unable to enqueue Syirkah application event", failure);
