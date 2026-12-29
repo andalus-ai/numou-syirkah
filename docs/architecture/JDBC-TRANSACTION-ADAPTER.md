@@ -61,3 +61,30 @@ Ubuntu runners with Docker available.
 
 The adapter does not create Finance journals or execute payments. Finance
 posting/payment requests remain separate public application contracts.
+
+
+## Durable outbox delivery
+
+Migration `V003__syirkah_outbox_delivery.sql` adds explicit delivery states
+(`PENDING`, `IN_FLIGHT`, `PUBLISHED`, `DEAD`), retry scheduling, lease
+ownership/token/expiry and a tenant/company-scoped consumer inbox.
+
+`JdbcOutboxDispatchPort` claims batches with `FOR UPDATE SKIP LOCKED`.
+Claiming is scoped to one tenant/company and preserves aggregate ordering: an
+event is not claimable while an earlier sequence for that aggregate is not
+published. Expired leases can be reclaimed. Each claim receives a new fencing
+token, and publish/failure acknowledgements are accepted only from the current
+unexpired lease owner. Database time is used for lease fencing.
+
+`OutboxDispatcher` is independent of any broker. Its publisher contract must
+return only after broker acknowledgement. The dispatcher then marks the event
+published. This is at-least-once delivery, not exactly-once delivery: a crash
+between broker acknowledgement and database acknowledgement may republish the
+same event ID. Consumers use `JdbcInboxPort.processOnce`; the handler must
+perform its durable business writes on the supplied JDBC connection, making
+inbox insertion and consumer effects one local transaction.
+
+Failures are rescheduled with capped exponential backoff. Once the configured
+attempt limit is reached, the event becomes `DEAD`. Dead events intentionally
+block later events in that aggregate until an explicit operational replay or
+resolution policy is applied; the adapter does not silently skip sequence gaps.
