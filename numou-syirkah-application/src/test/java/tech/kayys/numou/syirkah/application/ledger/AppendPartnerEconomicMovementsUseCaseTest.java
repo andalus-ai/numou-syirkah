@@ -11,9 +11,13 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import static org.junit.jupiter.api.Assertions.*;
 
 class AppendPartnerEconomicMovementsUseCaseTest {
+    private static final AppendPartnerEconomicMovementsUseCase.ExecutionContext CONTEXT =
+            new AppendPartnerEconomicMovementsUseCase.ExecutionContext("tenant-1", "company-1", "actor-1");
+    private static final AppendPartnerEconomicMovementsUseCase.LedgerAppendAuthorizationPort ALLOW =
+            (actor, agreement, movements) -> { };
 
     @Test
-    void delegatesOnlyAfterTrustedTenantAndCompanyScopeMatches() {
+    void delegatesOnlyAfterScopeAndAuthorizationPass() {
         var receipt = new PartnerEconomicLedgerStore.AppendReceipt(
                 "event-1", 1, 1, PartnerEconomicLedgerStore.AppendStatus.APPENDED);
         AtomicBoolean invoked = new AtomicBoolean();
@@ -21,9 +25,7 @@ class AppendPartnerEconomicMovementsUseCaseTest {
             invoked.set(true);
             return receipt;
         };
-        var useCase = new AppendPartnerEconomicMovementsUseCase(
-                () -> new AppendPartnerEconomicMovementsUseCase.ExecutionContext(
-                        "tenant-1", "company-1", "actor-1"), store);
+        var useCase = new AppendPartnerEconomicMovementsUseCase(() -> CONTEXT, ALLOW, store);
 
         var result = useCase.execute(command("tenant-1", "company-1"));
 
@@ -32,41 +34,53 @@ class AppendPartnerEconomicMovementsUseCaseTest {
     }
 
     @Test
-    void rejectsCrossTenantAppendBeforeCallingPersistence() {
-        AtomicBoolean invoked = new AtomicBoolean();
-        PartnerEconomicLedgerStore store = command -> {
-            invoked.set(true);
-            throw new AssertionError("persistence must not be called");
-        };
-        var useCase = new AppendPartnerEconomicMovementsUseCase(
-                () -> new AppendPartnerEconomicMovementsUseCase.ExecutionContext(
-                        "tenant-1", "company-1", "actor-1"), store);
+    void rejectsCrossTenantAppendBeforeAuthorizationOrPersistence() {
+        AtomicBoolean authorized = new AtomicBoolean();
+        AtomicBoolean persisted = new AtomicBoolean();
+        var useCase = new AppendPartnerEconomicMovementsUseCase(() -> CONTEXT,
+                (actor, agreement, movements) -> authorized.set(true),
+                command -> { persisted.set(true); throw new AssertionError("must not persist"); });
 
         assertThrows(AppendPartnerEconomicMovementsUseCase.ScopeMismatchException.class,
                 () -> useCase.execute(command("tenant-2", "company-1")));
-        assertFalse(invoked.get());
+        assertFalse(authorized.get());
+        assertFalse(persisted.get());
     }
 
     @Test
-    void rejectsCrossCompanyAppendBeforeCallingPersistence() {
-        AtomicBoolean invoked = new AtomicBoolean();
-        PartnerEconomicLedgerStore store = command -> {
-            invoked.set(true);
-            throw new AssertionError("persistence must not be called");
-        };
-        var useCase = new AppendPartnerEconomicMovementsUseCase(
-                () -> new AppendPartnerEconomicMovementsUseCase.ExecutionContext(
-                        "tenant-1", "company-1", "actor-1"), store);
+    void rejectsCrossCompanyAppendBeforeAuthorizationOrPersistence() {
+        AtomicBoolean authorized = new AtomicBoolean();
+        AtomicBoolean persisted = new AtomicBoolean();
+        var useCase = new AppendPartnerEconomicMovementsUseCase(() -> CONTEXT,
+                (actor, agreement, movements) -> authorized.set(true),
+                command -> { persisted.set(true); throw new AssertionError("must not persist"); });
 
         assertThrows(AppendPartnerEconomicMovementsUseCase.ScopeMismatchException.class,
                 () -> useCase.execute(command("tenant-1", "company-2")));
-        assertFalse(invoked.get());
+        assertFalse(authorized.get());
+        assertFalse(persisted.get());
+    }
+
+    @Test
+    void rejectsUnauthorizedActorBeforePersistence() {
+        AtomicBoolean persisted = new AtomicBoolean();
+        var useCase = new AppendPartnerEconomicMovementsUseCase(() -> CONTEXT,
+                (actor, agreement, movements) -> {
+                    assertEquals("actor-1", actor);
+                    assertEquals("agreement-1", agreement);
+                    throw new SecurityException("actor cannot append to agreement");
+                },
+                command -> { persisted.set(true); throw new AssertionError("must not persist"); });
+
+        assertThrows(SecurityException.class,
+                () -> useCase.execute(command("tenant-1", "company-1")));
+        assertFalse(persisted.get());
     }
 
     @Test
     void requiresTrustedExecutionContext() {
-        var useCase = new AppendPartnerEconomicMovementsUseCase(
-                () -> null, command -> { throw new AssertionError("must not persist"); });
+        var useCase = new AppendPartnerEconomicMovementsUseCase(() -> null, ALLOW,
+                command -> { throw new AssertionError("must not persist"); });
 
         assertThrows(NullPointerException.class,
                 () -> useCase.execute(command("tenant-1", "company-1")));
