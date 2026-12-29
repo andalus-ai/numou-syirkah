@@ -24,7 +24,7 @@ class MaterializeCalculationSnapshotUseCaseTest {
         Fixture fixture = new Fixture();
         var command = fixture.command(snapshot(CalculationSnapshot.ResultType.PROFIT,
                 CalculationSnapshot.LossClassification.NONE, new BigDecimal("100"),
-                List.of(line("party-b", "60"), line("party-a", "40"))), 4);
+                List.of(line("party-b", "60"), line("party-a", "40"))));
 
         var result = fixture.useCase.execute(new MaterializeCalculationSnapshotUseCase.Command(command, 7));
 
@@ -38,6 +38,7 @@ class MaterializeCalculationSnapshotUseCaseTest {
         assertEquals(new BigDecimal("40.00"), fixture.movements.get(0).amount());
         assertEquals(new BigDecimal("60.00"), fixture.movements.get(1).amount());
         assertTrue(fixture.movements.stream().allMatch(m -> m.sourceContentHash().equals(command.calculation().contentHash())));
+        assertTrue(fixture.movements.stream().allMatch(m -> m.sourceReference().equals("calculation:calc-1:approval:approval-1")));
     }
 
     @Test
@@ -45,7 +46,7 @@ class MaterializeCalculationSnapshotUseCaseTest {
         Fixture fixture = new Fixture();
         var command = fixture.command(snapshot(CalculationSnapshot.ResultType.LOSS,
                 CalculationSnapshot.LossClassification.ORDINARY_BUSINESS, new BigDecimal("-90"),
-                List.of(line("party-a", "30"), line("party-b", "60"))), 5);
+                List.of(line("party-a", "30"), line("party-b", "60"))));
 
         fixture.useCase.execute(new MaterializeCalculationSnapshotUseCase.Command(command, 0));
 
@@ -63,10 +64,10 @@ class MaterializeCalculationSnapshotUseCaseTest {
         var snapshot = snapshot(CalculationSnapshot.ResultType.PROFIT,
                 CalculationSnapshot.LossClassification.NONE, new BigDecimal("100"),
                 List.of(line("party-a", "100")));
-        var firstCommand = first.command(snapshot, 1);
+        var firstCommand = first.command(snapshot);
         var secondCommand = second.command(snapshot, 1);
 
-        first.useCase.execute(new MaterializeCalculationSnapshotUseCase.Command(firstCommand, 2));
+        first.useCase.execute(new MaterializeCalculationSnapshotUseCase.Command(firstCommand));
         second.useCase.execute(new MaterializeCalculationSnapshotUseCase.Command(secondCommand, 2));
 
         assertEquals(first.movements.get(0).movementId(), second.movements.get(0).movementId());
@@ -150,7 +151,7 @@ class MaterializeCalculationSnapshotUseCaseTest {
                     append);
         }
 
-        ApplyCalculationSnapshot command(CalculationSnapshot snapshot, int ignored) {
+        ApplyCalculationSnapshot command(CalculationSnapshot snapshot) {
             var approval = new ApplyCalculationSnapshot.Approval(
                     "approval-1", ApplyCalculationSnapshot.ApprovalState.APPROVED,
                     "reviewer-1", APPROVED_AT, snapshot.contentHash(),
