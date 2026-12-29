@@ -17,6 +17,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.Objects;
+import java.time.temporal.ChronoUnit;
 
 /**
  * Applies approved calculation movements while holding the approval evidence
@@ -166,7 +167,7 @@ public final class JdbcCalculationMaterializationStore implements CalculationMat
                         || !calculation.shariaPolicyId().equals(rows.getString(5))
                         || !calculation.shariaPolicyVersion().equals(rows.getString(6))
                         || !approval.approvedBy().equals(rows.getString(7))
-                        || !approval.approvedAt().equals(rows.getTimestamp(8).toInstant())) {
+                        || !approval.approvedAt().truncatedTo(ChronoUnit.MICROS).equals(rows.getTimestamp(8).toInstant())) {
                     throw new MaterializationEvidenceException("durable approval evidence does not match the calculation");
                 }
             }
