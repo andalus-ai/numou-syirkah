@@ -164,7 +164,7 @@ public final class OutboxWorker implements AutoCloseable {
                                  Instant lastSuccessfulAt, String lastFailure,
                                  OutboxDispatcher.DispatchResult lastResult, boolean cycleInProgress) {
         public boolean healthy() {
-            return state == State.RUNNING && lastFailure == null;
+            return state == State.RUNNING && lastFailure == null && lastSuccessfulAt != null;
         }
     }
 }
