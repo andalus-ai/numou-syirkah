@@ -206,14 +206,14 @@ class JdbcTransactionPortIntegrationTest {
         service().apply(command(snapshot(), "outbox-claim"));
         var dispatcher = new JdbcOutboxDispatchPort(dataSource);
         var first = dispatcher.claim(new OutboxDispatchPort.ClaimRequest(
-                TENANT, COMPANY, "worker-a", 10, Duration.ofMillis(10)));
+                TENANT, COMPANY, "worker-a", 10, Duration.ofSeconds(1)));
         assertEquals(1, first.size());
 
         var competing = dispatcher.claim(new OutboxDispatchPort.ClaimRequest(
-                TENANT, COMPANY, "worker-b", 10, Duration.ofMillis(10)));
+                TENANT, COMPANY, "worker-b", 10, Duration.ofSeconds(1)));
         assertTrue(competing.isEmpty());
 
-        Thread.sleep(30);
+        Thread.sleep(1100);
         var reclaimed = dispatcher.claim(new OutboxDispatchPort.ClaimRequest(
                 TENANT, COMPANY, "worker-b", 10, Duration.ofSeconds(1)));
         assertEquals(1, reclaimed.size());
