@@ -212,7 +212,8 @@ class JdbcCalculationMaterializationStoreIntegrationTest {
                 1, REQUESTED_AT);
         PartnerEconomicLedgerStore.AppendCommand command = new PartnerEconomicLedgerStore.AppendCommand(
                 TENANT, COMPANY, AGREEMENT, "IDR", 2, 0, "apply-calculation-1",
-                digest("append-calculation:v1", TENANT, COMPANY, calculation.calculationId(), calculation.contentHash(), approval.approvalId(), "0"),\n                "syirkah-ledger-event-" + digest("event", calculation.contentHash(), approval.approvalId()), REQUESTED_AT,
+                digest("append-calculation:v1", TENANT, COMPANY, calculation.calculationId(), calculation.contentHash(), approval.approvalId(), "0"),
+                "syirkah-ledger-event-" + digest("event", calculation.contentHash(), approval.approvalId()), REQUESTED_AT,
                 "correlation-1", "causation-1", List.of(movement));
         return new Fixture(calculation, approval, application, command);
     }
