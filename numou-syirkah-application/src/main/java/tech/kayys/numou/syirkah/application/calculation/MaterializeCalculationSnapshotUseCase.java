@@ -58,10 +58,10 @@ public final class MaterializeCalculationSnapshotUseCase {
             return new NoEconomicMovements(snapshot.calculationId(), snapshot.contentHash());
         }
 
-        List<PartnerEconomicMovement> movements = movements(snapshot, command.expectedLastSequence(),
-                application.requestedAt());
-        String fingerprint = requestFingerprint(snapshot, command.expectedLastSequence());
-        String eventId = "syirkah-ledger-event-" + digest("event", snapshot.contentHash());
+        List<PartnerEconomicMovement> movements = movements(snapshot, application.approval().approvalId(),
+                command.expectedLastSequence(), application.requestedAt());
+        String fingerprint = requestFingerprint(snapshot, application.approval().approvalId(), command.expectedLastSequence());
+        String eventId = "syirkah-ledger-event-" + digest("event", snapshot.contentHash(), application.approval().approvalId());
         PartnerEconomicLedgerStore.AppendCommand appendCommand = new PartnerEconomicLedgerStore.AppendCommand(
                 snapshot.tenantId(), snapshot.companyId(), snapshot.agreementId(),
                 snapshot.currencyCode(), snapshot.currencyScale(), command.expectedLastSequence(),
@@ -78,7 +78,7 @@ public final class MaterializeCalculationSnapshotUseCase {
     }
 
     private static List<PartnerEconomicMovement> movements(
-            CalculationSnapshot snapshot, long expectedLastSequence, Instant occurredAt) {
+            CalculationSnapshot snapshot, String approvalId, long expectedLastSequence, Instant occurredAt) {
         PartnerEconomicMovement.MovementType type = switch (snapshot.resultType()) {
             case PROFIT -> PartnerEconomicMovement.MovementType.PROFIT_ENTITLEMENT;
             case LOSS -> PartnerEconomicMovement.MovementType.LOSS_ALLOCATION;
@@ -86,14 +86,14 @@ public final class MaterializeCalculationSnapshotUseCase {
             case RESPONSIBILITY_REVIEW_REQUIRED, POLICY_REVIEW_REQUIRED ->
                     throw new MaterializationRejectedException("review-required calculation cannot be materialized");
         };
-        String sourceReference = "calculation:" + snapshot.calculationId();
+        String sourceReference = "calculation:" + snapshot.calculationId() + ":approval:" + approvalId;
         String evidenceReference = "syirkah-calculation://" + snapshot.calculationId() + "/" + snapshot.contentHash();
         List<PartnerEconomicMovement> result = new ArrayList<>(snapshot.allocations().size());
         long sequence = expectedLastSequence;
         for (CalculationSnapshot.AllocationLine allocation : snapshot.allocations()) {
             sequence = Math.addExact(sequence, 1);
             String movementId = "syirkah-movement-" + digest(
-                    "movement", snapshot.contentHash(), type.name(), allocation.partyId());
+                    "movement", snapshot.contentHash(), approvalId, type.name(), allocation.partyId());
             result.add(new PartnerEconomicMovement(
                     movementId, snapshot.tenantId(), snapshot.companyId(), snapshot.agreementId(),
                     snapshot.agreementRevision(), allocation.partyId(), type, null, allocation.amount(),
@@ -105,9 +105,9 @@ public final class MaterializeCalculationSnapshotUseCase {
         return List.copyOf(result);
     }
 
-    private static String requestFingerprint(CalculationSnapshot snapshot, long expectedLastSequence) {
+    private static String requestFingerprint(CalculationSnapshot snapshot, String approvalId, long expectedLastSequence) {
         return digest("append-calculation:v1", snapshot.tenantId(), snapshot.companyId(),
-                snapshot.calculationId(), snapshot.contentHash(), Long.toString(expectedLastSequence));
+                snapshot.calculationId(), snapshot.contentHash(), approvalId, Long.toString(expectedLastSequence));
     }
 
     private static String digest(String... fields) {
