@@ -112,7 +112,7 @@ public final class JdbcOutboxDispatchPort implements OutboxDispatchPort {
                         dead_lettered_at = CASE WHEN attempts >= ? THEN now() ELSE NULL END,
                         claimed_by = NULL, lease_token = NULL, lease_until = NULL
                     WHERE tenant_id = ? AND company_id = ? AND event_id = ?
-                      AND delivery_state = 'IN_FLIGHT' AND lease_token = ? AND lease_until > ?
+                      AND delivery_state = 'IN_FLIGHT' AND lease_token = ? AND lease_until > clock_timestamp()
                     RETURNING delivery_state
                     """;
             try (PreparedStatement statement = connection.prepareStatement(sql)) {
@@ -124,7 +124,6 @@ public final class JdbcOutboxDispatchPort implements OutboxDispatchPort {
                 statement.setString(6, companyId);
                 statement.setString(7, eventId);
                 statement.setObject(8, UUID.fromString(leaseToken));
-                statement.setTimestamp(9, Timestamp.from(Instant.now()));
                 try (ResultSet rows = statement.executeQuery()) {
                     if (!rows.next()) {
                         connection.commit();
