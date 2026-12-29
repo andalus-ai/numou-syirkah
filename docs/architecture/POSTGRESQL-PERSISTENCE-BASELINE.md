@@ -52,3 +52,16 @@ RLS is defense in depth, not a replacement for application authorization:
 - Movement amounts preserve exact snapshot decimal scale.
 
 No production-readiness claim is made until the JDBC adapter and these PostgreSQL tests pass.
+
+## Canonical agreement and approval integration
+
+The application service invokes `findAgreementForUpdate` and `findApprovalForUpdate` through the transaction-bound `Work` interface. The JDBC module exposes `JdbcTransactionPort.TransactionalEvidenceReader` as the integration seam for the canonical agreement and approval owners.
+
+The reader receives the active JDBC connection plus trusted tenant/company scope. Implementations must:
+- query only within that tenant/company;
+- lock the applicable agreement revision and approval evidence (or use immutable versioned rows with equivalent concurrency guarantees);
+- return the exact party membership for the referenced agreement revision;
+- reject missing, revoked, superseded or unauthorized evidence;
+- never open another connection or read through a non-transactional service client.
+
+No agreement or approval schema is invented in this module. The concrete reader is supplied by the composition layer once the canonical owning modules expose stable persistence contracts. Until that adapter exists, the JDBC transaction port is not a complete deployable application adapter.
