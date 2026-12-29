@@ -135,6 +135,45 @@ class JdbcCalculationMaterializationStoreIntegrationTest {
     }
 
     @Test
+    void committedMaterializationRemainsIdempotentlyReplayableAfterApprovalRevocation() {
+        Fixture fixture = fixture();
+        approvals.record(fixture.evidence());
+        var first = materializer.materialize(fixture.application(), fixture.appendCommand());
+        approvals.revoke(TENANT, COMPANY, "approval-1", "revocation-after-commit",
+                "governance-reviewer", REQUESTED_AT, "withdrawn after materialization");
+
+        var replay = materializer.materialize(fixture.application(), fixture.appendCommand());
+
+        assertEquals(PartnerEconomicLedgerStore.AppendStatus.APPENDED, first.status());
+        assertEquals(PartnerEconomicLedgerStore.AppendStatus.ALREADY_APPENDED, replay.status());
+        assertEquals(first.eventId(), replay.eventId());
+        assertEquals(1, count("syirkah_economic_movement"));
+        assertEquals(1, count("syirkah_outbox"));
+    }
+
+    @Test
+    void rejectsMovementAmountThatDoesNotMatchSnapshotAllocation() {
+        Fixture fixture = fixture();
+        approvals.record(fixture.evidence());
+        PartnerEconomicMovement altered = new PartnerEconomicMovement(
+                "movement-altered", TENANT, COMPANY, AGREEMENT, 3, "partner-1",
+                PartnerEconomicMovement.MovementType.PROFIT_ENTITLEMENT, null,
+                new BigDecimal("99.00"), "IDR", 2,
+                "calculation:calculation-1:approval:approval-1", fixture.calculation().contentHash(),
+                "syirkah-calculation://calculation-1/" + fixture.calculation().contentHash(),
+                1, REQUESTED_AT);
+        PartnerEconomicLedgerStore.AppendCommand alteredCommand = new PartnerEconomicLedgerStore.AppendCommand(
+                TENANT, COMPANY, AGREEMENT, "IDR", 2, 0, "apply-calculation-1",
+                sha("altered-fingerprint"), "event-altered", REQUESTED_AT,
+                "correlation-1", "causation-1", List.of(altered));
+
+        assertThrows(JdbcCalculationMaterializationStore.MaterializationEvidenceException.class,
+                () -> materializer.materialize(fixture.application(), alteredCommand));
+        assertEquals(0, count("syirkah_economic_movement"));
+        assertEquals(0, count("syirkah_outbox"));
+    }
+
+    @Test
     void approvalEvidenceCannotBeReboundToDifferentDecision() {
         Fixture fixture = fixture();
         approvals.record(fixture.evidence());
