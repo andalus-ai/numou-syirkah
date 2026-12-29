@@ -5,18 +5,22 @@ import java.util.Objects;
 /**
  * Authenticated application boundary for appending partner economic facts.
  *
- * The tenant/company scope comes from the trusted execution context, never
- * from a request payload alone. Durable idempotency, sequence checks, domain
- * replay and atomic outbox persistence remain the store adapter's responsibility.
+ * Tenant/company scope and actor identity come from the trusted execution
+ * context, never from a request payload alone. Authorization is evaluated
+ * before the persistence adapter is invoked. Durable idempotency, sequence
+ * checks, domain replay and atomic outbox persistence remain store concerns.
  */
 public final class AppendPartnerEconomicMovementsUseCase {
     private final ExecutionContextPort executionContext;
+    private final LedgerAppendAuthorizationPort authorization;
     private final PartnerEconomicLedgerStore ledgerStore;
 
     public AppendPartnerEconomicMovementsUseCase(
             ExecutionContextPort executionContext,
+            LedgerAppendAuthorizationPort authorization,
             PartnerEconomicLedgerStore ledgerStore) {
         this.executionContext = Objects.requireNonNull(executionContext, "executionContext");
+        this.authorization = Objects.requireNonNull(authorization, "authorization");
         this.ledgerStore = Objects.requireNonNull(ledgerStore, "ledgerStore");
     }
 
@@ -30,6 +34,7 @@ public final class AppendPartnerEconomicMovementsUseCase {
             throw new ScopeMismatchException(
                     "ledger append scope does not match the authenticated tenant/company context");
         }
+        authorization.assertCanAppend(context.actorRef(), command.agreementId(), command.movements());
         return Objects.requireNonNull(ledgerStore.append(command), "ledger append receipt");
     }
 
@@ -44,6 +49,12 @@ public final class AppendPartnerEconomicMovementsUseCase {
     @FunctionalInterface
     public interface ExecutionContextPort {
         ExecutionContext current();
+    }
+
+    @FunctionalInterface
+    public interface LedgerAppendAuthorizationPort {
+        void assertCanAppend(String actorRef, String agreementId,
+                             java.util.List<tech.kayys.numou.syirkah.domain.ledger.PartnerEconomicMovement> movements);
     }
 
     public static final class ScopeMismatchException extends RuntimeException {
