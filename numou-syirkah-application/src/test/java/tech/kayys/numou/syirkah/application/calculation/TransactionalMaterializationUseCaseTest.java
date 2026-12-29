@@ -43,7 +43,13 @@ class TransactionalMaterializationUseCaseTest {
         };
         var useCase = new MaterializeCalculationSnapshotUseCase(
                 () -> new MaterializeCalculationSnapshotUseCase.ExecutionContext(
-                        "tenant-1", "company-1", "actor-1"), store);
+                        "tenant-1", "company-1", "actor-1"),
+                (actor, agreement, movements) -> {
+                    assertEquals("actor-1", actor);
+                    assertEquals("agreement-1", agreement);
+                    assertEquals(1, movements.size());
+                },
+                store);
 
         var result = useCase.execute(new MaterializeCalculationSnapshotUseCase.Command(application, 0));
 
