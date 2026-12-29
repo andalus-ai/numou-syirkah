@@ -1,6 +1,6 @@
 # PostgreSQL Persistence Baseline
 
-**Status:** Initial schema baseline; adapter and PostgreSQL integration tests remain pending.
+**Status:** Initial schema and JDBC transaction adapter implemented; PostgreSQL integration tests and production wiring remain pending.
 
 ## Scope
 
@@ -22,13 +22,13 @@ Important constraints:
 
 The JDBC adapter must perform these operations on one connection and one database transaction:
 1. Set transaction-local app.tenant_id and app.company_id before accessing RLS-protected tables.
-2. Claim the idempotency key; the primary-key insert is the final concurrency arbiter.
+2. Read the tenant/company-scoped idempotency record before writes; the primary-key insert is the final concurrency arbiter when concurrent requests race.
 3. Validate agreement revision, period applicability and party membership against the immutable agreement revision, using a lock or version predicate that prevents a check/write race.
 4. Validate approval state, reviewer authority, exact calculation hash and policy version under the same transaction or an equivalent immutable/versioned evidence contract.
 5. Append partner movements, application record, idempotency record and outbox event.
 6. Commit once; on any exception, roll back every write.
 
-The current application service ports must be wired to this transaction context. An adapter must not claim atomic agreement/approval validation while those lookups execute on unrelated connections.
+The application service resolves agreement and approval evidence through the transaction-bound Work interface. JDBC reader implementations must use the same connection supplied by the adapter.
 
 ## RLS operational requirements
 
@@ -52,3 +52,16 @@ RLS is defense in depth, not a replacement for application authorization:
 - Movement amounts preserve exact snapshot decimal scale.
 
 No production-readiness claim is made until the JDBC adapter and these PostgreSQL tests pass.
+
+## Canonical agreement and approval integration
+
+The application service invokes `findAgreementForUpdate` and `findApprovalForUpdate` through the transaction-bound `Work` interface. The JDBC module exposes `JdbcTransactionPort.AgreementReader` and `JdbcTransactionPort.ApprovalReader` as integration seams for the canonical agreement and approval owners.
+
+The reader receives the active JDBC connection plus trusted tenant/company scope. Implementations must:
+- query only within that tenant/company;
+- lock the applicable agreement revision and approval evidence (or use immutable versioned rows with equivalent concurrency guarantees);
+- return the exact party membership for the referenced agreement revision;
+- reject missing, revoked, superseded or unauthorized evidence;
+- never open another connection or read through a non-transactional service client.
+
+No agreement or approval schema is invented in this module. Concrete readers are supplied by the composition layer once the canonical owning modules expose stable persistence contracts. Until those readers and PostgreSQL integration tests are in place, the JDBC transaction port is not a complete deployable application adapter.
