@@ -22,11 +22,11 @@ class MaterializeCalculationSnapshotUseCaseTest {
     @Test
     void mapsProfitAllocationsToDeterministicEntitlementMovements() {
         Fixture fixture = new Fixture();
-        var command = fixture.command(snapshot(CalculationSnapshot.ResultType.PROFIT,
+        var application = fixture.application(snapshot(CalculationSnapshot.ResultType.PROFIT,
                 CalculationSnapshot.LossClassification.NONE, new BigDecimal("100"),
                 List.of(line("party-b", "60"), line("party-a", "40"))));
 
-        var result = fixture.useCase.execute(new MaterializeCalculationSnapshotUseCase.Command(command, 7));
+        var result = fixture.useCase.execute(new MaterializeCalculationSnapshotUseCase.Command(application, 7));
 
         assertInstanceOf(MaterializeCalculationSnapshotUseCase.Materialized.class, result);
         assertEquals(List.of("party-a", "party-b"),
@@ -37,18 +37,19 @@ class MaterializeCalculationSnapshotUseCaseTest {
                 m.type() == PartnerEconomicMovement.MovementType.PROFIT_ENTITLEMENT));
         assertEquals(new BigDecimal("40.00"), fixture.movements.get(0).amount());
         assertEquals(new BigDecimal("60.00"), fixture.movements.get(1).amount());
-        assertTrue(fixture.movements.stream().allMatch(m -> m.sourceContentHash().equals(command.calculation().contentHash())));
-        assertTrue(fixture.movements.stream().allMatch(m -> m.sourceReference().equals("calculation:calc-1:approval:approval-1")));
+        assertTrue(fixture.movements.stream().allMatch(m -> m.sourceContentHash().equals(application.calculation().contentHash())));
+        assertTrue(fixture.movements.stream().allMatch(m ->
+                m.sourceReference().equals("calculation:calc-1:approval:approval-1")));
     }
 
     @Test
     void mapsEligibleLossToLossAllocationWithoutCreatingPartnerDebtOrLiability() {
         Fixture fixture = new Fixture();
-        var command = fixture.command(snapshot(CalculationSnapshot.ResultType.LOSS,
+        var application = fixture.application(snapshot(CalculationSnapshot.ResultType.LOSS,
                 CalculationSnapshot.LossClassification.ORDINARY_BUSINESS, new BigDecimal("-90"),
                 List.of(line("party-a", "30"), line("party-b", "60"))));
 
-        fixture.useCase.execute(new MaterializeCalculationSnapshotUseCase.Command(command, 0));
+        fixture.useCase.execute(new MaterializeCalculationSnapshotUseCase.Command(application, 0));
 
         assertTrue(fixture.movements.stream().allMatch(m ->
                 m.type() == PartnerEconomicMovement.MovementType.LOSS_ALLOCATION));
@@ -64,11 +65,11 @@ class MaterializeCalculationSnapshotUseCaseTest {
         var snapshot = snapshot(CalculationSnapshot.ResultType.PROFIT,
                 CalculationSnapshot.LossClassification.NONE, new BigDecimal("100"),
                 List.of(line("party-a", "100")));
-        var firstCommand = first.command(snapshot);
-        var secondCommand = second.command(snapshot, 1);
+        var firstApplication = first.application(snapshot);
+        var secondApplication = second.application(snapshot);
 
-        first.useCase.execute(new MaterializeCalculationSnapshotUseCase.Command(firstCommand));
-        second.useCase.execute(new MaterializeCalculationSnapshotUseCase.Command(secondCommand, 2));
+        first.useCase.execute(new MaterializeCalculationSnapshotUseCase.Command(firstApplication, 2));
+        second.useCase.execute(new MaterializeCalculationSnapshotUseCase.Command(secondApplication, 2));
 
         assertEquals(first.movements.get(0).movementId(), second.movements.get(0).movementId());
         assertEquals(first.storeCommand.eventId(), second.storeCommand.eventId());
@@ -79,10 +80,10 @@ class MaterializeCalculationSnapshotUseCaseTest {
     @Test
     void breakEvenReturnsNoOpWithoutAppendingEmptyLedgerCommand() {
         Fixture fixture = new Fixture();
-        var command = fixture.command(snapshot(CalculationSnapshot.ResultType.BREAK_EVEN,
-                CalculationSnapshot.LossClassification.NONE, BigDecimal.ZERO, List.of()), 2);
+        var application = fixture.application(snapshot(CalculationSnapshot.ResultType.BREAK_EVEN,
+                CalculationSnapshot.LossClassification.NONE, BigDecimal.ZERO, List.of()));
 
-        var result = fixture.useCase.execute(new MaterializeCalculationSnapshotUseCase.Command(command, 99));
+        var result = fixture.useCase.execute(new MaterializeCalculationSnapshotUseCase.Command(application, 99));
 
         assertInstanceOf(MaterializeCalculationSnapshotUseCase.NoEconomicMovements.class, result);
         assertNull(fixture.storeCommand);
@@ -94,12 +95,12 @@ class MaterializeCalculationSnapshotUseCaseTest {
     void rejectsTenantMismatchBeforeApprovalOrAppend() {
         Fixture fixture = new Fixture();
         fixture.tenant = "another-tenant";
-        var command = fixture.command(snapshot(CalculationSnapshot.ResultType.PROFIT,
+        var application = fixture.application(snapshot(CalculationSnapshot.ResultType.PROFIT,
                 CalculationSnapshot.LossClassification.NONE, new BigDecimal("100"),
-                List.of(line("party-a", "100"))), 1);
+                List.of(line("party-a", "100"))));
 
         assertThrows(MaterializeCalculationSnapshotUseCase.MaterializationRejectedException.class,
-                () -> fixture.useCase.execute(new MaterializeCalculationSnapshotUseCase.Command(command, 0)));
+                () -> fixture.useCase.execute(new MaterializeCalculationSnapshotUseCase.Command(application, 0)));
         assertEquals(0, fixture.approvalChecks.get());
         assertNull(fixture.storeCommand);
     }
@@ -151,7 +152,7 @@ class MaterializeCalculationSnapshotUseCaseTest {
                     append);
         }
 
-        ApplyCalculationSnapshot command(CalculationSnapshot snapshot) {
+        ApplyCalculationSnapshot application(CalculationSnapshot snapshot) {
             var approval = new ApplyCalculationSnapshot.Approval(
                     "approval-1", ApplyCalculationSnapshot.ApprovalState.APPROVED,
                     "reviewer-1", APPROVED_AT, snapshot.contentHash(),
