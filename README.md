@@ -99,3 +99,6 @@ The broker-neutral consumer runtime provides lifecycle management, schema valida
 
 
 The JDBC persistence adapter composes consumer processing with the transactional inbox so deduplication and business writes share one PostgreSQL transaction. See [Consumer Runtime and Failure Recovery](docs/architecture/CONSUMER-RUNTIME-AND-FAILURE-RECOVERY.md).
+
+
+The PostgreSQL integration suite verifies the complete outbox → transport → schema validation → transactional inbox path, including redelivery after an ambiguous acknowledgement. See [Outbox-to-Inbox End-to-End Verification](docs/architecture/OUTBOX-TO-INBOX-END-TO-END-VERIFICATION.md).
