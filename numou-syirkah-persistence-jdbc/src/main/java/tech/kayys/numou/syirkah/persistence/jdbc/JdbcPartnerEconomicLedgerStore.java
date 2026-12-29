@@ -51,6 +51,18 @@ public final class JdbcPartnerEconomicLedgerStore implements PartnerEconomicLedg
     }
 
     /**
+     * Checks command idempotency within a caller-owned transaction. This is
+     * used before approval revalidation so a retry of an already committed
+     * materialization remains replayable even if its approval is later revoked.
+     */
+    AppendReceipt findExistingWithinTransaction(Connection connection, AppendCommand command) throws SQLException {
+        setScope(connection, command.tenantId(), command.companyId());
+        lock(connection, "agreement", command.tenantId(), command.companyId(), command.agreementId());
+        lock(connection, "idempotency", command.tenantId(), command.companyId(), command.idempotencyKey());
+        return findIdempotency(connection, command);
+    }
+
+    /**
      * Appends using the caller's transaction. The caller owns commit/rollback;
      * this method never changes auto-commit or closes the connection.
      */
