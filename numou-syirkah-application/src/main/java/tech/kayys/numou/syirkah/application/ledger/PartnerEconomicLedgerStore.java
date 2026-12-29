@@ -5,6 +5,7 @@ import tech.kayys.numou.syirkah.domain.ledger.PartnerEconomicMovement;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import java.util.Locale;
 
 /** Atomic append boundary for the Syirkah economic subledger. */
 public interface PartnerEconomicLedgerStore {
@@ -32,7 +33,7 @@ public interface PartnerEconomicLedgerStore {
             if (currencyScale < 0 || currencyScale > 9) throw new IllegalArgumentException("currencyScale must be between 0 and 9");
             if (expectedLastSequence < 0) throw new IllegalArgumentException("expectedLastSequence must not be negative");
             idempotencyKey = required(idempotencyKey, "idempotencyKey");
-            requestFingerprint = required(requestFingerprint, "requestFingerprint").toLowerCase();
+            requestFingerprint = required(requestFingerprint, "requestFingerprint").toLowerCase(Locale.ROOT);
             if (!requestFingerprint.matches("[0-9a-f]{64}")) throw new IllegalArgumentException("requestFingerprint must be SHA-256 hex");
             eventId = required(eventId, "eventId");
             Objects.requireNonNull(occurredAt, "occurredAt");
