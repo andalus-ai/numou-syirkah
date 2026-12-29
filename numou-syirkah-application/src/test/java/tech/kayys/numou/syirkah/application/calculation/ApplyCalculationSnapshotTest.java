@@ -34,6 +34,16 @@ class ApplyCalculationSnapshotTest {
                 snapshot, approval(snapshot), "idem-1", Instant.parse("2026-02-03T00:00:00Z"), "corr-1", "cause-1"));
     }
 
+    @Test void tenantAndCompanyScopeMustMatchTheCalculation() {
+        var snapshot = calculation();
+        assertThrows(IllegalArgumentException.class, () -> new ApplyCalculationSnapshot("tenant-2", "company-1",
+                "actor-1", snapshot, approval(snapshot), "idem-1",
+                Instant.parse("2026-02-03T00:00:00Z"), "corr-1", "cause-1"));
+        assertThrows(IllegalArgumentException.class, () -> new ApplyCalculationSnapshot("tenant-1", "company-2",
+                "actor-1", snapshot, approval(snapshot), "idem-2",
+                Instant.parse("2026-02-03T00:00:00Z"), "corr-1", "cause-1"));
+    }
+
     @Test void approvalMustBindToExactCalculationHash() {
         var snapshot = calculation();
         var mismatched = new ApplyCalculationSnapshot.Approval("approval-1",
