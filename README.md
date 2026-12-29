@@ -93,3 +93,6 @@ The application layer now defines an explicit event envelope, schema-aware codec
 
 
 Consumer integrations can validate incoming event type, writer schema version, content type and payload using the explicit `EventSchemaRegistry` before invoking the transactional inbox. Older writer versions are accepted only when individually registered. See [Versioned Event Transport Contract](docs/architecture/VERSIONED-EVENT-TRANSPORT-CONTRACT.md).
+
+
+The broker-neutral consumer runtime provides lifecycle management, schema validation, inbox-aware processing, retry classification, durable quarantine boundaries and health/observer hooks. See [Consumer Runtime and Failure Recovery](docs/architecture/CONSUMER-RUNTIME-AND-FAILURE-RECOVERY.md).

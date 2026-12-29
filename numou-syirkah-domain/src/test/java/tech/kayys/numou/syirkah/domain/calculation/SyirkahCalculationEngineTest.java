@@ -22,8 +22,8 @@ class SyirkahCalculationEngineTest {
     private final SyirkahCalculationEngine engine = new SyirkahCalculationEngine();
 
     @Test void allocatesProfitByNisbahAndPreservesTheExactTotal() {
-        var snapshot = engine.calculate(command(agreement(), new BigDecimal("101.00"),
-                CalculationSnapshot.LossClassification.NONE, List.of()));
+        var snapshot = calculate(agreement(), new BigDecimal("101.00"),
+                CalculationSnapshot.LossClassification.NONE, List.of());
         assertEquals(CalculationSnapshot.ResultType.PROFIT, snapshot.resultType());
         assertEquals(new BigDecimal("60.60"), allocation(snapshot, "capital"));
         assertEquals(new BigDecimal("40.40"), allocation(snapshot, "manager"));
@@ -33,8 +33,8 @@ class SyirkahCalculationEngineTest {
 
     @Test void ordinaryMudharabahLossUsesVerifiedCapitalProviderPositionOnly() {
         var positions = List.of(position("capital", "1000.00"), position("manager", "0.00"));
-        var snapshot = engine.calculate(command(agreement(), new BigDecimal("-101.00"),
-                CalculationSnapshot.LossClassification.ORDINARY_BUSINESS, positions));
+        var snapshot = calculate(agreement(), new BigDecimal("-101.00"),
+                CalculationSnapshot.LossClassification.ORDINARY_BUSINESS, positions);
         assertEquals(CalculationSnapshot.ResultType.LOSS, snapshot.resultType());
         assertEquals(new BigDecimal("101.00"), allocation(snapshot, "capital"));
         assertEquals(new BigDecimal("101.00"), allocated(snapshot));
@@ -42,9 +42,9 @@ class SyirkahCalculationEngineTest {
     }
 
     @Test void misconductNeverAutomaticallyCreatesPartnerDebtOrLossAllocation() {
-        var snapshot = engine.calculate(command(agreement(), new BigDecimal("-25.00"),
-                CalculationSnapshot.LossClassification.MISCONDUCT,
-                List.of(position("capital", "1000.00"), position("manager", "0.00"))));
+        var snapshot = calculate(agreement(), new BigDecimal("-25.00"),
+                CalculationSnapshot.LossClassification.DISPUTED,
+                List.of(position("capital", "1000.00"), position("manager", "0.00")));
         assertEquals(CalculationSnapshot.ResultType.RESPONSIBILITY_REVIEW_REQUIRED, snapshot.resultType());
         assertTrue(snapshot.allocations().isEmpty());
     }
@@ -58,8 +58,8 @@ class SyirkahCalculationEngineTest {
                                 ProfitSharingRatio.ofPercent(new BigDecimal("50"))),
                         new AgreementPartyTerms("party-a", SyirkahPartyRole.CAPITAL_AND_MANAGING_PARTNER,
                                 ProfitSharingRatio.ofPercent(new BigDecimal("50")))));
-        var snapshot = engine.calculate(command(equal, new BigDecimal("0.01"),
-                CalculationSnapshot.LossClassification.NONE, List.of()));
+        var snapshot = calculate(equal, new BigDecimal("0.01"),
+                CalculationSnapshot.LossClassification.NONE, List.of());
         assertEquals(new BigDecimal("0.01"), allocation(snapshot, "party-a"));
         assertEquals(new BigDecimal("0.00"), snapshot.allocations().stream()
                 .filter(line -> line.partyId().equals("party-b")).map(CalculationSnapshot.AllocationLine::amount)
@@ -76,16 +76,38 @@ class SyirkahCalculationEngineTest {
                                 ProfitSharingRatio.ofPercent(new BigDecimal("60"))),
                         new AgreementPartyTerms("manager", SyirkahPartyRole.MANAGING_PARTNER,
                                 ProfitSharingRatio.ofPercent(new BigDecimal("40")))));
-        assertThrows(IllegalArgumentException.class, () -> engine.calculate(command(shortAgreement,
-                new BigDecimal("10.00"), CalculationSnapshot.LossClassification.NONE, List.of())));
+        assertThrows(IllegalArgumentException.class, () -> calculate(shortAgreement,
+                new BigDecimal("10.00"), CalculationSnapshot.LossClassification.NONE, List.of()));
     }
 
     @Test void rejectsCapitalPositionsFromAnotherCurrencyOrCloseDate() {
         var wrongDate = new CapitalPosition("capital", new BigDecimal("10.00"), "USD", 2,
                 END.minusDays(1), "capital-evidence");
-        assertThrows(IllegalArgumentException.class, () -> engine.calculate(command(agreement(),
+        assertThrows(IllegalArgumentException.class, () -> calculate(agreement(),
                 new BigDecimal("-1.00"), CalculationSnapshot.LossClassification.ORDINARY_BUSINESS,
-                List.of(wrongDate, position("manager", "0.00")))));
+                List.of(wrongDate, position("manager", "0.00"))));
+    }
+
+    private CalculationSnapshot calculate(AgreementVersion agreement, BigDecimal net,
+            CalculationSnapshot.LossClassification classification, List<CapitalPosition> positions) {
+        int scale = agreement.currencyScale();
+        BigDecimal zero = BigDecimal.ZERO.setScale(scale);
+        FinancialResult financial = new FinancialResult(START, END, agreement.currencyCode(), scale,
+                net.signum() > 0 ? net : zero, net.signum() < 0 ? net.abs() : zero,
+                zero, zero, List.of("reconciled-close-evidence"));
+        LossCause cause = switch (classification) {
+            case NONE -> LossCause.NOT_APPLICABLE;
+            case ORDINARY_BUSINESS -> LossCause.ORDINARY_BUSINESS;
+            case FORCE_MAJEURE -> LossCause.FORCE_MAJEURE;
+            case NEGLIGENCE, MISCONDUCT, DISPUTED -> LossCause.MISCONDUCT;
+        };
+        LossClassification loss = cause == LossCause.NOT_APPLICABLE
+                ? LossClassification.notApplicable()
+                : LossClassification.reviewed(cause, List.of("loss-review-evidence"), "reviewer",
+                        Instant.parse("2026-02-01T00:00:00Z"), "loss-review-decision");
+        return engine.calculate("tenant-1", "company-1", "calc-1", agreement, "close-1",
+                Instant.parse("2026-02-01T00:00:00Z"), financial, positions, loss,
+                agreement.lossPolicyId(), agreement.lossPolicyVersion());
     }
 
     private static AgreementVersion agreement() {
@@ -97,14 +119,6 @@ class SyirkahCalculationEngineTest {
                                 ProfitSharingRatio.ofPercent(new BigDecimal("60"))),
                         new AgreementPartyTerms("manager", SyirkahPartyRole.MANAGING_PARTNER,
                                 ProfitSharingRatio.ofPercent(new BigDecimal("40")))));
-    }
-
-    private static CalculationCommand command(AgreementVersion agreement, BigDecimal net,
-            CalculationSnapshot.LossClassification cause, List<CapitalPosition> positions) {
-        return new CalculationCommand("tenant-1", "company-1", "calc-1", agreement, "close-1",
-                START, END, Instant.parse("2026-02-01T00:00:00Z"), "syirkah-allocation", "1.0",
-                agreement.lossPolicyId(), agreement.lossPolicyVersion(), net,
-                List.of("reconciled-close-evidence"), cause, positions);
     }
 
     private static CapitalPosition position(String party, String amount) {
