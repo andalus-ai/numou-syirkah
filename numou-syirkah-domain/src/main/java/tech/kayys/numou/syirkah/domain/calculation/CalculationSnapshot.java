@@ -96,23 +96,46 @@ public record CalculationSnapshot(
         return contentHash.equals(computeContentHash());
     }
 
-    /** Computes the hash over deterministic, versioned, economically material content. */
+    /** Computes the hash over deterministic, versioned, length-prefixed UTF-8 fields. */
     public String computeContentHash() {
-        String canonical = String.join("\n",
-                "syirkah-calculation:v1",
-                calculationId, agreementId, Integer.toString(agreementRevision), sourceCloseId,
-                periodStart.toString(), periodEnd.toString(), sourceCutoffAt.toString(),
-                algorithmId, algorithmVersion, shariaPolicyId, shariaPolicyVersion,
-                currencyCode, Integer.toString(currencyScale), netResult.toPlainString(),
-                resultType.name(), lossClassification.name(),
-                allocations.stream().map(a -> String.join("|", a.partyId(), a.amount().toPlainString(),
-                        a.allocationBasis(), a.allocationRatio())).reduce("", (a, b) -> a + "\n" + b),
-                evidenceRefs.stream().reduce("", (a, b) -> a + "\n" + b));
+        StringBuilder canonical = new StringBuilder();
+        append(canonical, "syirkah-calculation:v1");
+        append(canonical, calculationId);
+        append(canonical, agreementId);
+        append(canonical, Integer.toString(agreementRevision));
+        append(canonical, sourceCloseId);
+        append(canonical, periodStart.toString());
+        append(canonical, periodEnd.toString());
+        append(canonical, sourceCutoffAt.toString());
+        append(canonical, algorithmId);
+        append(canonical, algorithmVersion);
+        append(canonical, shariaPolicyId);
+        append(canonical, shariaPolicyVersion);
+        append(canonical, currencyCode);
+        append(canonical, Integer.toString(currencyScale));
+        append(canonical, netResult.toPlainString());
+        append(canonical, resultType.name());
+        append(canonical, lossClassification.name());
+        append(canonical, Integer.toString(allocations.size()));
+        for (AllocationLine line : allocations) {
+            append(canonical, line.partyId());
+            append(canonical, line.amount().toPlainString());
+            append(canonical, line.allocationBasis());
+            append(canonical, line.allocationRatio());
+        }
+        append(canonical, Integer.toString(evidenceRefs.size()));
+        evidenceRefs.forEach(ref -> append(canonical, ref));
         try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(canonical.getBytes(StandardCharsets.UTF_8)));
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(canonical.toString().getBytes(StandardCharsets.UTF_8)));
         } catch (NoSuchAlgorithmException impossible) {
             throw new IllegalStateException("SHA-256 is unavailable", impossible);
         }
+    }
+
+    private static void append(StringBuilder target, String value) {
+        int byteLength = value.getBytes(StandardCharsets.UTF_8).length;
+        target.append(byteLength).append(':').append(value);
     }
 
     public static CalculationSnapshot create(
