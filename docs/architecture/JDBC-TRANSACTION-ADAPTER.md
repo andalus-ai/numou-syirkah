@@ -10,6 +10,11 @@ PostgreSQL `DataSource` adapter for the application `TransactionPort`.
   movement inserts, application record, idempotency record and outbox insert.
 - Tenant and company scope are installed with transaction-local PostgreSQL
   `set_config(..., true)` before protected table access.
+- `findIdempotency` takes a transaction-scoped PostgreSQL advisory lock over a
+  length-prefixed tenant/company/key tuple before reading the idempotency row.
+  Concurrent requests with the same key therefore serialize: the later
+  transaction observes the committed winner and returns replay/conflict before
+  creating movements. A hash collision can only cause extra serialization.
 - Agreement and approval readers receive the same transaction-bound
   `Connection`. Implementations must use tenant/company predicates and
   `SELECT ... FOR UPDATE` (or an equivalent immutable version check).
@@ -38,8 +43,8 @@ revision's complete participant Party set and authoritative approval evidence.
 - Translate a concurrent idempotency-key uniqueness loser into a canonical
   replay/conflict result rather than requiring the caller to retry manually.
 - Add PostgreSQL integration tests for migration execution, rollback,
-  cross-tenant/company RLS denial, concurrent duplicate requests, movement
-  exactness, and outbox atomicity/retry.
+  same-key serialization/replay/conflict, cross-tenant/company RLS denial,
+  movement exactness, and outbox atomicity/retry.
 - Verify runtime database roles are not table owners and do not have
   `BYPASSRLS`; migrations must run under a separate owner role.
 - Add a durable outbox dispatcher with retry/backoff and consumer deduplication.

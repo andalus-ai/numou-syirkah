@@ -2,7 +2,7 @@
 
 Numou Syirkah is the domain capability for Sharia-specific partnership agreements and their economic lifecycle. It is designed for use by Syirkah Preneur, Syirkah.com / BOSS and other Numou consumers without imposing Syirkah semantics on conventional business capabilities.
 
-**Current state:** executable framework-neutral domain/application foundation plus an initial PostgreSQL JDBC transaction adapter. The application service validates trusted tenant/company/actor context, immutable calculation hashes, locked agreement revision and participant membership, approval evidence, idempotency, partner movements, application records and outbox events. The JDBC adapter persists movements, application, idempotency and outbox on one connection and accepts transaction-bound agreement/approval readers. PostgreSQL integration tests, automatic concurrent-replay translation, outbox dispatch and production runtime wiring remain outstanding. The original domain/application baseline passed [CI run 52457268001](https://github.com/andalus-ai/numou-syirkah/actions/runs/52457268001); this adapter PR's CI result has not yet been reported.
+**Current state:** executable framework-neutral domain/application foundation plus an initial PostgreSQL JDBC transaction adapter. The application service validates trusted tenant/company/actor context, immutable calculation hashes, locked agreement revision and participant membership, approval evidence, idempotency, partner movements, application records and outbox events. The JDBC adapter persists movements, application, idempotency and outbox on one connection, accepts transaction-bound agreement/approval evidence readers, and serializes same-key requests with a transaction-scoped PostgreSQL advisory lock. PostgreSQL integration tests, durable outbox dispatch and production runtime wiring remain outstanding. The original domain/application baseline passed [CI run 52457268001](https://github.com/andalus-ai/numou-syirkah/actions/runs/52457268001); this adapter PR's CI result has not yet been reported.
 
 ## Current modules
 
@@ -51,4 +51,5 @@ Syirkah does not own:
 3. Read [Canonical Calculation Application Contract](docs/architecture/CALCULATION-APPLICATION-CONTRACT.md).
 4. Read [Finance Source Migration Inventory](docs/architecture/FINANCE-SOURCE-MIGRATION-INVENTORY.md).
 5. Read [JDBC Transaction Adapter](docs/architecture/JDBC-TRANSACTION-ADAPTER.md) and [PostgreSQL Persistence Baseline](docs/architecture/POSTGRESQL-PERSISTENCE-BASELINE.md).
-5. Do not copy the two Finance source implementations unchanged or delete their source modules before migration acceptance.
+6. Read [Syirkah and Finance Ownership and Extraction](docs/architecture/SYIRKAH-FINANCE-OWNERSHIP-AND-EXTRACTION.md) before moving legacy source or data.
+7. Do not copy the two Finance source implementations unchanged or delete their source modules before migration acceptance.
