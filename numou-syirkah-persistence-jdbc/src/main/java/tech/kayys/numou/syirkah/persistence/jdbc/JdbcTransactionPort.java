@@ -96,6 +96,35 @@ public final class JdbcTransactionPort implements TransactionPort {
         }
 
         @Override
+        public void setTenantScope(String tenant, String company) {
+            scope(tenant, company);
+        }
+
+        @Override
+        public AgreementState findAgreementForUpdate(String agreementId) {
+            if (tenantId == null) throw new IllegalStateException("tenant scope must be set before agreement lookup");
+            try {
+                return Objects.requireNonNull(
+                        agreements.findForUpdate(connection, tenantId, companyId, agreementId),
+                        "agreement reader result");
+            } catch (SQLException failure) {
+                throw persistence("Unable to lock/read Syirkah agreement revision", failure);
+            }
+        }
+
+        @Override
+        public ApprovalEvidence findApprovalForUpdate(String approvalId) {
+            if (tenantId == null) throw new IllegalStateException("tenant scope must be set before approval lookup");
+            try {
+                return Objects.requireNonNull(
+                        approvals.findForUpdate(connection, tenantId, companyId, approvalId),
+                        "approval reader result");
+            } catch (SQLException failure) {
+                throw persistence("Unable to lock/read Syirkah approval evidence", failure);
+            }
+        }
+
+        @Override
         public IdempotencyRecord findIdempotency(String tenant, String company, String key) {
             scope(tenant, company);
             String sql = """
@@ -344,6 +373,22 @@ public final class JdbcTransactionPort implements TransactionPort {
 
     private static PersistenceException persistence(String message, SQLException failure) {
         return new PersistenceException(message, failure);
+    }
+
+    /**
+     * Readers must execute SELECT ... FOR UPDATE (or an equivalent immutable
+     * version check) on the supplied transaction-bound connection.
+     */
+    @FunctionalInterface
+    public interface AgreementReader {
+        AgreementState findForUpdate(Connection connection, String tenantId, String companyId,
+                                     String agreementId) throws SQLException;
+    }
+
+    @FunctionalInterface
+    public interface ApprovalReader {
+        ApprovalEvidence findForUpdate(Connection connection, String tenantId, String companyId,
+                                       String approvalId) throws SQLException;
     }
 
     public static final class PersistenceException extends RuntimeException {
