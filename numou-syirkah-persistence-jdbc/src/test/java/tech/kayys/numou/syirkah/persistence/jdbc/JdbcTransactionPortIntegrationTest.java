@@ -56,6 +56,10 @@ class JdbcTransactionPortIntegrationTest {
 
         executeMigration("db/migration/V001__syirkah_application.sql");
         executeMigration("db/migration/V002__syirkah_agreement_sequence.sql");
+        for (String table : List.of("syirkah_application", "syirkah_partner_movement",
+                "syirkah_idempotency", "syirkah_outbox", "syirkah_agreement_sequence")) {
+            execute("ALTER TABLE " + table + " FORCE ROW LEVEL SECURITY");
+        }
         execute("""
                 CREATE TABLE test_syirkah_agreement (
                     tenant_id varchar(128) NOT NULL,
@@ -162,6 +166,11 @@ class JdbcTransactionPortIntegrationTest {
             setScope(connection, "tenant-other", COMPANY);
             try (Statement statement = connection.createStatement();
                  ResultSet rows = statement.executeQuery("SELECT count(*) FROM test_syirkah_agreement")) {
+                assertTrue(rows.next());
+                assertEquals(0, rows.getInt(1));
+            }
+            try (Statement statement = connection.createStatement();
+                 ResultSet rows = statement.executeQuery("SELECT count(*) FROM syirkah_application")) {
                 assertTrue(rows.next());
                 assertEquals(0, rows.getInt(1));
             }
