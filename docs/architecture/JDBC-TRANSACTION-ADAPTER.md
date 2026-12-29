@@ -45,14 +45,15 @@ Readers must:
 
 The persistence module includes PostgreSQL Testcontainers integration tests
 covering concurrent same-key application, same-key/different-request conflict,
-transaction rollback of movement and sequence writes, and tenant/company RLS
-isolation. The Maven verification workflow runs these tests on GitHub-hosted
+transaction rollback of movement and sequence writes, competing outbox claims,
+lease expiry and fencing, retry/dead-letter/replay, consumer inbox deduplication,
+handler rollback, and tenant/company RLS isolation. The Maven verification workflow runs these tests on GitHub-hosted
 Ubuntu runners with Docker available.
 
 ## Remaining production gates
 
-- Add an outbox dispatcher with retry/backoff, lease/claim semantics and
-  consumer deduplication.
+- Integrate the outbox dispatcher with the deployment's broker publisher and
+  provision operational metrics, alerting and dead-letter review procedures.
 - Verify least-privilege runtime database roles are not table owners and do
   not have \`BYPASSRLS\`; migrations must run under a separate owner role.
 - Wire the transaction-bound evidence readers to the canonical agreement and
@@ -88,3 +89,10 @@ Failures are rescheduled with capped exponential backoff. Once the configured
 attempt limit is reached, the event becomes `DEAD`. Dead events intentionally
 block later events in that aggregate until an explicit operational replay or
 resolution policy is applied; the adapter does not silently skip sequence gaps.
+
+
+Dead-letter replay is an explicit operator action. The adapter only requeues
+an event currently in `DEAD`, resets its per-replay attempt counter, preserves
+the lifetime attempt count, and writes an append-only replay audit record with
+actor, reason, previous error and timestamp. Replayed events retain their event
+ID so consumer inbox deduplication remains effective.
