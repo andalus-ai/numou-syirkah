@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class CalculationSnapshotTest {
     private CalculationSnapshot profit() {
-        return CalculationSnapshot.create("calc-1", "agreement-1", 2, "close-1",
+        return CalculationSnapshot.create("tenant-1", "company-1", "calc-1", "agreement-1", 2, "close-1",
                 LocalDate.parse("2026-01-01"), LocalDate.parse("2026-01-31"),
                 Instant.parse("2026-02-01T00:00:00Z"), "syirkah-profit", "1.0",
                 "policy-default", "3", "IDR", 0, new BigDecimal("1000"),
@@ -23,7 +23,7 @@ class CalculationSnapshotTest {
 
     @Test void canonicalHashIsStableAcrossInputOrdering() {
         var first = profit();
-        var second = CalculationSnapshot.create("calc-1", "agreement-1", 2, "close-1",
+        var second = CalculationSnapshot.create("tenant-1", "company-1", "calc-1", "agreement-1", 2, "close-1",
                 first.periodStart(), first.periodEnd(), first.sourceCutoffAt(), first.algorithmId(),
                 first.algorithmVersion(), first.shariaPolicyId(), first.shariaPolicyVersion(),
                 first.currencyCode(), first.currencyScale(), first.netResult(), first.resultType(),
@@ -37,7 +37,7 @@ class CalculationSnapshotTest {
 
     @Test void changingAnEconomicInputInvalidatesTheStoredHash() {
         var original = profit();
-        var altered = new CalculationSnapshot(original.calculationId(), original.agreementId(),
+        var altered = new CalculationSnapshot(original.tenantId(), original.companyId(), original.calculationId(), original.agreementId(),
                 original.agreementRevision(), original.sourceCloseId(), original.periodStart(),
                 original.periodEnd(), original.sourceCutoffAt(), original.algorithmId(), "2.0",
                 original.shariaPolicyId(), original.shariaPolicyVersion(), original.currencyCode(),
@@ -48,7 +48,7 @@ class CalculationSnapshotTest {
     }
 
     @Test void allocationsMustEqualTheNetProfit() {
-        assertThrows(IllegalArgumentException.class, () -> CalculationSnapshot.create("calc-2", "agreement-1", 1,
+        assertThrows(IllegalArgumentException.class, () -> CalculationSnapshot.create("tenant-1", "company-1", "calc-2", "agreement-1", 1,
                 "close-1", LocalDate.parse("2026-01-01"), LocalDate.parse("2026-01-31"),
                 Instant.parse("2026-02-01T00:00:00Z"), "algo", "1", "policy", "1", "IDR", 0,
                 new BigDecimal("1000"), CalculationSnapshot.ResultType.PROFIT, CalculationSnapshot.LossClassification.NONE,
@@ -57,7 +57,7 @@ class CalculationSnapshotTest {
     }
 
     @Test void reviewRequiredLossCannotHaveAutomaticAllocations() {
-        assertThrows(IllegalArgumentException.class, () -> CalculationSnapshot.create("calc-3", "agreement-1", 1,
+        assertThrows(IllegalArgumentException.class, () -> CalculationSnapshot.create("tenant-1", "company-1", "calc-3", "agreement-1", 1,
                 "close-1", LocalDate.parse("2026-01-01"), LocalDate.parse("2026-01-31"),
                 Instant.parse("2026-02-01T00:00:00Z"), "algo", "1", "policy", "1", "IDR", 0,
                 new BigDecimal("-100"), CalculationSnapshot.ResultType.RESPONSIBILITY_REVIEW_REQUIRED,
@@ -67,7 +67,7 @@ class CalculationSnapshotTest {
     }
 
     @Test void currencyScaleIsNeverSilentlyRounded() {
-        assertThrows(IllegalArgumentException.class, () -> CalculationSnapshot.create("calc-4", "agreement-1", 1,
+        assertThrows(IllegalArgumentException.class, () -> CalculationSnapshot.create("tenant-1", "company-1", "calc-4", "agreement-1", 1,
                 "close-1", LocalDate.parse("2026-01-01"), LocalDate.parse("2026-01-31"),
                 Instant.parse("2026-02-01T00:00:00Z"), "algo", "1", "policy", "1", "USD", 2,
                 new BigDecimal("1.001"), CalculationSnapshot.ResultType.PROFIT, CalculationSnapshot.LossClassification.NONE,
