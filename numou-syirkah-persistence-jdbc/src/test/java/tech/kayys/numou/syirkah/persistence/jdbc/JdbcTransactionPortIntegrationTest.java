@@ -202,20 +202,20 @@ class JdbcTransactionPortIntegrationTest {
 
 
     @Test
-    void competingWorkersDoNotDoubleClaimAndExpiredLeaseFencesOldWorker() {
+    void competingWorkersDoNotDoubleClaimAndExpiredLeaseFencesOldWorker() throws InterruptedException {
         service().apply(command(snapshot(), "outbox-claim"));
         var dispatcher = new JdbcOutboxDispatchPort(dataSource);
-        Instant now = Instant.now();
         var first = dispatcher.claim(new OutboxDispatchPort.ClaimRequest(
-                TENANT, COMPANY, "worker-a", 10, Duration.ofSeconds(20), now));
+                TENANT, COMPANY, "worker-a", 10, Duration.ofMillis(10)));
         assertEquals(1, first.size());
 
         var competing = dispatcher.claim(new OutboxDispatchPort.ClaimRequest(
-                TENANT, COMPANY, "worker-b", 10, Duration.ofSeconds(20), now));
+                TENANT, COMPANY, "worker-b", 10, Duration.ofMillis(10)));
         assertTrue(competing.isEmpty());
 
+        Thread.sleep(30);
         var reclaimed = dispatcher.claim(new OutboxDispatchPort.ClaimRequest(
-                TENANT, COMPANY, "worker-b", 10, Duration.ofSeconds(20), now.plusSeconds(21)));
+                TENANT, COMPANY, "worker-b", 10, Duration.ofSeconds(1)));
         assertEquals(1, reclaimed.size());
         assertNotEquals(first.getFirst().leaseToken(), reclaimed.getFirst().leaseToken());
         assertFalse(dispatcher.markPublished(TENANT, COMPANY, first.getFirst().eventId(),
@@ -230,20 +230,20 @@ class JdbcTransactionPortIntegrationTest {
         var dispatcher = new JdbcOutboxDispatchPort(dataSource);
         Instant now = Instant.now();
         var first = dispatcher.claim(new OutboxDispatchPort.ClaimRequest(
-                TENANT, COMPANY, "worker-a", 1, Duration.ofMinutes(1), now)).getFirst();
+                TENANT, COMPANY, "worker-a", 1, Duration.ofMinutes(1))).getFirst();
         assertEquals(1, first.attempt());
         assertEquals(OutboxDispatchPort.FailureDisposition.RETRY_SCHEDULED,
                 dispatcher.markFailed(TENANT, COMPANY, first.eventId(), first.leaseToken(),
-                        "temporary broker outage", now.minusSeconds(1), 2));
+                        "temporary broker outage", Instant.now().minusSeconds(1), 2));
 
         var second = dispatcher.claim(new OutboxDispatchPort.ClaimRequest(
-                TENANT, COMPANY, "worker-a", 1, Duration.ofMinutes(1), Instant.now())).getFirst();
+                TENANT, COMPANY, "worker-a", 1, Duration.ofMinutes(1))).getFirst();
         assertEquals(2, second.attempt());
         assertEquals(OutboxDispatchPort.FailureDisposition.DEAD_LETTERED,
                 dispatcher.markFailed(TENANT, COMPANY, second.eventId(), second.leaseToken(),
                         "permanent broker failure", Instant.now(), 2));
         assertTrue(dispatcher.claim(new OutboxDispatchPort.ClaimRequest(
-                TENANT, COMPANY, "worker-a", 1, Duration.ofMinutes(1), Instant.now().plusSeconds(60))).isEmpty());
+                TENANT, COMPANY, "worker-a", 1, Duration.ofMinutes(1))).isEmpty());
         assertEquals(1, countWhere("syirkah_outbox", "delivery_state = 'DEAD'"));
     }
 
