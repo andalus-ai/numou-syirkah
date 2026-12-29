@@ -84,7 +84,7 @@ public final class JdbcCalculationMaterializationStore implements CalculationMat
                 || !calculation.agreementId().equals(command.agreementId())
                 || !calculation.currencyCode().equals(command.currencyCode())
                 || calculation.currencyScale() != command.currencyScale()
-                || !application.idempotencyKey().equals(command.idempotencyKey())) {
+                || !application.idempotencyKey().equals(command.idempotencyKey())\n                || !application.requestedAt().equals(command.occurredAt())) {
             throw new MaterializationEvidenceException("append command does not match calculation application envelope");
         }
         if (approval.state() != ApplyCalculationSnapshot.ApprovalState.APPROVED
