@@ -124,10 +124,8 @@ class ApplyCalculationSnapshotServiceTest {
                     () -> "application-" + ids.incrementAndGet());
         }
 
-        String currentHash = "";
-
         CalculationApplicationPort.ApplyCalculationResult apply(ApplyCalculationSnapshot command) {
-            currentHash = command.calculation().contentHash();
+            work.currentHash = command.calculation().contentHash();
             return service.apply(command);
         }
     }
@@ -135,6 +133,7 @@ class ApplyCalculationSnapshotServiceTest {
     private static final class FakeWork implements ApplyCalculationSnapshotService.Work {
         final Map<String, ApplyCalculationSnapshotService.IdempotencyRecord> idempotency = new HashMap<>();
         int fixtureRevision = 3;
+        String currentHash = "";
         int movementWrites;
         int applicationRecords;
         int idempotencyRecords;
@@ -151,8 +150,6 @@ class ApplyCalculationSnapshotServiceTest {
             return new ApplyCalculationSnapshotService.AgreementState(
                     true, fixtureRevision, "policy", "v2", java.util.Set.of("party-a", "party-b"));
         }
-
-        int fixtureRevision = 3;
 
         @Override public ApplyCalculationSnapshotService.ApprovalEvidence findApprovalForUpdate(String approvalId) {
             assertEquals("approval-1", approvalId);
