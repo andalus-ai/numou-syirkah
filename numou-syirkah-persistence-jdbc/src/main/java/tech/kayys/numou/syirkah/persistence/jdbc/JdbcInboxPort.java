@@ -39,9 +39,10 @@ public final class JdbcInboxPort {
                 if (firstDelivery) handler.handle(connection);
                 connection.commit();
                 return firstDelivery;
-            } catch (Exception failure) {
+            } catch (Exception | Error failure) {
                 connection.rollback();
                 if (failure instanceof RuntimeException runtime) throw runtime;
+                if (failure instanceof Error error) throw error;
                 throw new PersistenceException("Consumer event handling failed; inbox insert rolled back", failure);
             }
         } catch (SQLException failure) {
