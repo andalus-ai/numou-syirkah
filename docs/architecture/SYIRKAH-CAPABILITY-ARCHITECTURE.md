@@ -1,6 +1,6 @@
 # Syirkah Capability Architecture
 
-**Status:** Initial target architecture; no executable implementation is claimed.  
+**Status:** Initial executable domain/application foundation; durable adapters and production integration are not yet implemented.  
 **Canonical repository:** `andalus-ai/numou-syirkah`  
 **Source implementations:** transitional modules in `andalus-ai/numou-finance`, inventoried in [Finance Source Migration Inventory](FINANCE-SOURCE-MIGRATION-INVENTORY.md).
 
