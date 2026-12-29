@@ -113,6 +113,7 @@ class ApplyCalculationSnapshotServiceTest {
         final ApplyCalculationSnapshotService service;
 
         Fixture(int agreementRevision) {
+            work.fixtureRevision = agreementRevision;
             service = new ApplyCalculationSnapshotService(
                     () -> new ApplyCalculationSnapshotService.ExecutionContext("tenant-1", "company-1", actor),
                     new ApplyCalculationSnapshotService.TransactionPort() {
@@ -120,12 +121,6 @@ class ApplyCalculationSnapshotServiceTest {
                             return callback.apply(work);
                         }
                     },
-                    (tenant, company, agreement) -> new ApplyCalculationSnapshotService.AgreementState(
-                            true, agreementRevision, "policy", "v2"),
-                    (tenant, company, approval) -> new ApplyCalculationSnapshotService.ApprovalEvidence(
-                            ApplyCalculationSnapshot.ApprovalState.APPROVED, "reviewer-1",
-                            Instant.parse("2026-02-02T00:00:00Z"), currentHash,
-                            "policy", "v2", true, null),
                     () -> "application-" + ids.incrementAndGet());
         }
 
@@ -139,11 +134,33 @@ class ApplyCalculationSnapshotServiceTest {
 
     private static final class FakeWork implements ApplyCalculationSnapshotService.Work {
         final Map<String, ApplyCalculationSnapshotService.IdempotencyRecord> idempotency = new HashMap<>();
+        int fixtureRevision = 3;
         int movementWrites;
         int applicationRecords;
         int idempotencyRecords;
         int outboxEvents;
         List<String> allocations = List.of();
+
+        @Override public void setTenantScope(String tenant, String company) {
+            assertEquals("tenant-1", tenant);
+            assertEquals("company-1", company);
+        }
+
+        @Override public ApplyCalculationSnapshotService.AgreementState findAgreementForUpdate(String agreementId) {
+            assertEquals("agreement-1", agreementId);
+            return new ApplyCalculationSnapshotService.AgreementState(
+                    true, fixtureRevision, "policy", "v2", java.util.Set.of("party-a", "party-b"));
+        }
+
+        int fixtureRevision = 3;
+
+        @Override public ApplyCalculationSnapshotService.ApprovalEvidence findApprovalForUpdate(String approvalId) {
+            assertEquals("approval-1", approvalId);
+            return new ApplyCalculationSnapshotService.ApprovalEvidence(
+                    ApplyCalculationSnapshot.ApprovalState.APPROVED, "reviewer-1",
+                    Instant.parse("2026-02-02T00:00:00Z"), currentHash,
+                    "policy", "v2", true, null);
+        }
 
         @Override public ApplyCalculationSnapshotService.IdempotencyRecord findIdempotency(
                 String tenant, String company, String key) {
