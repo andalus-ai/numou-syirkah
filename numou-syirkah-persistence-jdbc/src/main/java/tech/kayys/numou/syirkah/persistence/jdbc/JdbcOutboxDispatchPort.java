@@ -51,13 +51,14 @@ public final class JdbcOutboxDispatchPort implements OutboxDispatchPort {
                     claimed_by = ?,
                     lease_token = gen_random_uuid(),
                     lease_until = clock_timestamp() + (? * interval '1 millisecond'),
-                    attempts = attempts + 1
+                    attempts = attempts + 1,
+                    attempts_in_cycle = attempts_in_cycle + 1
                 FROM candidates
                 WHERE event.event_id = candidates.event_id
                 RETURNING event.event_id, event.tenant_id, event.company_id, event.aggregate_type,
                           event.aggregate_id, event.aggregate_sequence, event.event_type,
                           event.schema_version, event.payload::text, event.occurred_at,
-                          event.attempts, event.lease_token::text
+                          event.attempts_in_cycle, event.lease_token::text
                 """;
         try (Connection connection = dataSource.getConnection()) {
             connection.setAutoCommit(false);
@@ -105,9 +106,9 @@ public final class JdbcOutboxDispatchPort implements OutboxDispatchPort {
             setScope(connection, tenantId, companyId);
             String sql = """
                     UPDATE syirkah_outbox
-                    SET delivery_state = CASE WHEN attempts >= ? THEN 'DEAD' ELSE 'PENDING' END,
+                    SET delivery_state = CASE WHEN attempts_in_cycle >= ? THEN 'DEAD' ELSE 'PENDING' END,
                         next_attempt_at = ?, last_error = ?,
-                        dead_lettered_at = CASE WHEN attempts >= ? THEN now() ELSE NULL END,
+                        dead_lettered_at = CASE WHEN attempts_in_cycle >= ? THEN clock_timestamp() ELSE NULL END,
                         claimed_by = NULL, lease_token = NULL, lease_until = NULL
                     WHERE tenant_id = ? AND company_id = ? AND event_id = ?
                       AND delivery_state = 'IN_FLIGHT' AND lease_token = ? AND lease_until > clock_timestamp()
@@ -134,6 +135,59 @@ public final class JdbcOutboxDispatchPort implements OutboxDispatchPort {
             }
         } catch (SQLException failure) {
             throw persistence("Unable to record Syirkah outbox failure", failure);
+        }
+    }
+
+
+    @Override
+    public boolean replayDeadLetter(String tenantId, String companyId, String eventId,
+                                    String actorRef, String reason, Instant requestedAt) {
+        if (actorRef == null || actorRef.isBlank()) throw new IllegalArgumentException("actorRef must not be blank");
+        if (reason == null || reason.isBlank() || reason.length() > 2000)
+            throw new IllegalArgumentException("reason must contain 1..2000 characters");
+        try (Connection connection = dataSource.getConnection()) {
+            connection.setAutoCommit(false);
+            setScope(connection, tenantId, companyId);
+            String previousError;
+            try (PreparedStatement update = connection.prepareStatement("""
+                    UPDATE syirkah_outbox
+                    SET delivery_state = 'PENDING', attempts_in_cycle = 0,
+                        next_attempt_at = ?, dead_lettered_at = NULL, last_error = NULL,
+                        claimed_by = NULL, lease_token = NULL, lease_until = NULL
+                    WHERE tenant_id = ? AND company_id = ? AND event_id = ?
+                      AND delivery_state = 'DEAD'
+                    RETURNING last_error
+                    """)) {
+                update.setTimestamp(1, Timestamp.from(requestedAt));
+                update.setString(2, tenantId);
+                update.setString(3, companyId);
+                update.setString(4, eventId);
+                try (ResultSet rows = update.executeQuery()) {
+                    if (!rows.next()) {
+                        connection.commit();
+                        return false;
+                    }
+                    previousError = rows.getString(1);
+                }
+            }
+            try (PreparedStatement audit = connection.prepareStatement("""
+                    INSERT INTO syirkah_outbox_replay
+                    (tenant_id, company_id, event_id, replayed_by, reason, previous_error, replayed_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """)) {
+                audit.setString(1, tenantId);
+                audit.setString(2, companyId);
+                audit.setString(3, eventId);
+                audit.setString(4, actorRef);
+                audit.setString(5, reason);
+                audit.setString(6, previousError);
+                audit.setTimestamp(7, Timestamp.from(requestedAt));
+                audit.executeUpdate();
+            }
+            connection.commit();
+            return true;
+        } catch (SQLException failure) {
+            throw persistence("Unable to replay Syirkah dead-letter event", failure);
         }
     }
 
