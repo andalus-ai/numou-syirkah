@@ -41,6 +41,12 @@ public final class JdbcCalculationMaterializationStore implements CalculationMat
             try {
                 connection.setAutoCommit(false);
                 setScope(connection, application.tenantId(), application.companyId());
+                PartnerEconomicLedgerStore.AppendReceipt existing =
+                        ledgerStore.findExistingWithinTransaction(connection, appendCommand);
+                if (existing != null) {
+                    connection.commit();
+                    return existing;
+                }
                 lockAndValidateApproval(connection, application);
                 PartnerEconomicLedgerStore.AppendReceipt receipt =
                         ledgerStore.appendWithinTransaction(connection, appendCommand);
