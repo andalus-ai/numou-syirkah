@@ -68,7 +68,7 @@ RLS is defense in depth, not a replacement for application authorization:
 
 ## Integration test coverage
 
-The PostgreSQL Testcontainers suite applies both migrations to a clean
+The PostgreSQL Testcontainers suite applies all three migrations to a clean
 PostgreSQL 16 database and verifies:
 
 - Concurrent identical requests produce exactly one application, one set of
@@ -105,8 +105,8 @@ stable persistence contracts.
   approval persistence contracts.
 - Use a least-privilege runtime database role that is not table owner and does
   not have \`BYPASSRLS\`; migrations use a separate owner role.
-- Add an outbox dispatcher with retry/backoff, lease/claim semantics,
-  dead-letter handling and consumer deduplication.
+- Integrate a broker publisher in the composition/deployment layer and add
+  operational metrics, alerting and dead-letter review procedures.
 - Add operational metrics, tracing and replay procedures.
 
 The adapter does not create Finance journals or execute payments. Finance
@@ -138,3 +138,10 @@ Failures are rescheduled with capped exponential backoff. Once the configured
 attempt limit is reached, the event becomes `DEAD`. Dead events intentionally
 block later events in that aggregate until an explicit operational replay or
 resolution policy is applied; the adapter does not silently skip sequence gaps.
+
+
+Dead-letter replay is an explicit operator action. The adapter only requeues
+an event currently in `DEAD`, resets its per-replay attempt counter, preserves
+the lifetime attempt count, and writes an append-only replay audit record with
+actor, reason, previous error and timestamp. Replayed events retain their event
+ID so consumer inbox deduplication remains effective.
