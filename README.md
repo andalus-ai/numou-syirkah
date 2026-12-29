@@ -85,3 +85,11 @@ metrics and tracing adapters. The deployment layer supplies the broker
 publisher, tenant/company-scoped configuration and telemetry implementation.
 See [Outbox Worker Runtime and Operations](docs/architecture/OUTBOX-WORKER-RUNTIME.md)
 for configuration, alerting and low-cardinality metric guidance.
+
+
+## Versioned event transport
+
+The application layer now defines an explicit event envelope, schema-aware codec SPI and acknowledged-message publisher boundary. Provider implementations select their own broker and serialization format; the durable event ID remains the message key across retries. See [Versioned Event Transport Contract](docs/architecture/VERSIONED-EVENT-TRANSPORT-CONTRACT.md).
+
+
+Consumer integrations can validate incoming event type, writer schema version, content type and payload using the explicit `EventSchemaRegistry` before invoking the transactional inbox. Older writer versions are accepted only when individually registered. See [Versioned Event Transport Contract](docs/architecture/VERSIONED-EVENT-TRANSPORT-CONTRACT.md).
