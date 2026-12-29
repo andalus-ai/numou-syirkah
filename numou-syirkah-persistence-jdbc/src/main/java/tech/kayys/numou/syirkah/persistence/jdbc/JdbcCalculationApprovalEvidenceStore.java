@@ -9,7 +9,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
-import java.util.Objects;
+import java.util.Objects;\nimport java.util.Locale;
 
 /** PostgreSQL persistence for immutable approval and append-only revocation evidence. */
 public final class JdbcCalculationApprovalEvidenceStore implements CalculationApprovalEvidenceStore {
@@ -110,6 +110,24 @@ public final class JdbcCalculationApprovalEvidenceStore implements CalculationAp
                 statement.setTimestamp(6, Timestamp.from(revokedAt));
                 statement.setString(7, reason);
                 statement.executeUpdate();
+            }
+            try (PreparedStatement statement = connection.prepareStatement("""
+                    SELECT revocation_id, revoked_by, revoked_at, reason
+                    FROM syirkah_calculation_approval_revocation
+                    WHERE tenant_id = ? AND company_id = ? AND approval_id = ?
+                    """)) {
+                statement.setString(1, tenantId);
+                statement.setString(2, companyId);
+                statement.setString(3, approvalId);
+                try (ResultSet rows = statement.executeQuery()) {
+                    if (!rows.next() || !revocationId.equals(rows.getString(1))
+                            || !revokedBy.equals(rows.getString(2))
+                            || !revokedAt.equals(rows.getTimestamp(3).toInstant())
+                            || !reason.equals(rows.getString(4))) {
+                        throw new ApprovalEvidenceConflictException(
+                                "approval already has different immutable revocation evidence");
+                    }
+                }
             }
             return null;
         });
