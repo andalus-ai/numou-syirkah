@@ -29,7 +29,7 @@ public interface PartnerEconomicLedgerStore {
             tenantId = required(tenantId, "tenantId");
             companyId = required(companyId, "companyId");
             agreementId = required(agreementId, "agreementId");
-            currencyCode = required(currencyCode, "currencyCode");
+            currencyCode = required(currencyCode, "currencyCode").toUpperCase(Locale.ROOT);
             if (currencyScale < 0 || currencyScale > 9) throw new IllegalArgumentException("currencyScale must be between 0 and 9");
             if (expectedLastSequence < 0) throw new IllegalArgumentException("expectedLastSequence must not be negative");
             idempotencyKey = required(idempotencyKey, "idempotencyKey");
