@@ -98,6 +98,24 @@ class ApplyCalculationSnapshotServiceTest {
     }
 
     @Test
+    void allocationToPartyOutsideLockedAgreementRevisionIsRejected() {
+        var fixture = fixture(3);
+        var invalid = CalculationSnapshot.create("tenant-1", "company-1", "calc-outsider", "agreement-1", 3, "close-1",
+                LocalDate.parse("2026-01-01"), LocalDate.parse("2026-01-31"),
+                Instant.parse("2026-02-01T00:00:00Z"), "algorithm", "1", "policy", "v2",
+                "IDR", 0, new BigDecimal("100"), CalculationSnapshot.ResultType.PROFIT,
+                CalculationSnapshot.LossClassification.NONE,
+                List.of(new CalculationSnapshot.AllocationLine("party-outsider", new BigDecimal("100"), "nisbah", "1")),
+                List.of("close-evidence"));
+
+        assertThrows(ApplyCalculationSnapshotService.ApplicationRejectedException.class,
+                () -> fixture.apply(command(invalid, "idem-outsider")));
+        assertEquals(0, fixture.work.movementWrites);
+        assertEquals(0, fixture.work.applicationRecords);
+        assertEquals(0, fixture.work.outboxEvents);
+    }
+
+    @Test
     void mismatchedTrustedActorIsRejected() {
         var fixture = fixture(3);
         fixture.actor = "another-actor";
