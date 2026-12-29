@@ -9,6 +9,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Objects;
 
 /** PostgreSQL persistence for immutable approval and append-only revocation evidence. */
@@ -80,7 +81,7 @@ public final class JdbcCalculationApprovalEvidenceStore implements CalculationAp
         required(approvalId, "approvalId");
         required(revocationId, "revocationId");
         required(revokedBy, "revokedBy");
-        Objects.requireNonNull(revokedAt, "revokedAt");
+        revokedAt = Objects.requireNonNull(revokedAt, "revokedAt").truncatedTo(ChronoUnit.MICROS);
         required(reason, "reason");
         inTransaction(tenantId, companyId, connection -> {
             // Serialize revocation against materialization's FOR UPDATE lock.
