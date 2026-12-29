@@ -29,6 +29,7 @@ public final class MaterializeCalculationSnapshotUseCase {
     private final CalculationApprovalPort approvalPolicy;
     private final AppendPartnerEconomicMovementsUseCase appendMovements;
     private final CalculationMaterializationStore transactionalStore;
+    private final AppendPartnerEconomicMovementsUseCase.LedgerAppendAuthorizationPort transactionalAuthorization;
 
     public MaterializeCalculationSnapshotUseCase(
             ExecutionContextPort executionContext,
@@ -38,6 +39,7 @@ public final class MaterializeCalculationSnapshotUseCase {
         this.approvalPolicy = Objects.requireNonNull(approvalPolicy, "approvalPolicy");
         this.appendMovements = Objects.requireNonNull(appendMovements, "appendMovements");
         this.transactionalStore = null;
+        this.transactionalAuthorization = null;
     }
 
     /**
@@ -46,10 +48,12 @@ public final class MaterializeCalculationSnapshotUseCase {
      */
     public MaterializeCalculationSnapshotUseCase(
             ExecutionContextPort executionContext,
+            AppendPartnerEconomicMovementsUseCase.LedgerAppendAuthorizationPort authorization,
             CalculationMaterializationStore transactionalStore) {
         this.executionContext = Objects.requireNonNull(executionContext, "executionContext");
         this.approvalPolicy = null;
         this.appendMovements = null;
+        this.transactionalAuthorization = Objects.requireNonNull(authorization, "authorization");
         this.transactionalStore = Objects.requireNonNull(transactionalStore, "transactionalStore");
     }
 
@@ -85,6 +89,10 @@ public final class MaterializeCalculationSnapshotUseCase {
                 application.idempotencyKey(), fingerprint, eventId, application.requestedAt(),
                 application.correlationId(), application.causationId(), movements);
 
+        if (transactionalStore != null) {
+            transactionalAuthorization.assertCanAppend(
+                    context.actorRef(), snapshot.agreementId(), movements);
+        }
         PartnerEconomicLedgerStore.AppendReceipt receipt = transactionalStore != null
                 ? transactionalStore.materialize(application, appendCommand)
                 : appendMovements.execute(appendCommand);
