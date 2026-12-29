@@ -2,37 +2,32 @@ package tech.kayys.numou.syirkah.application.calculation;
 
 import tech.kayys.numou.syirkah.domain.calculation.CalculationSnapshot;
 
-import java.time.Instant;
-import java.util.Objects;
-import java.util.function.Function;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
 import java.util.HexFormat;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Function;
 
 /**
- * Coordinates the atomic application of an already-calculated and approved
- * snapshot. Implementations of TransactionPort must execute every Work
- * operation in one durable transaction.
+ * Coordinates application of an immutable approved calculation.
+ * Agreement and approval reads are performed through Work so adapters can
+ * lock and validate them on the same connection as all resulting writes.
  */
 public final class ApplyCalculationSnapshotService implements CalculationApplicationPort {
     private final ExecutionContextPort executionContext;
     private final TransactionPort transactions;
-    private final AgreementPort agreements;
-    private final ApprovalEvidencePort approvals;
     private final ApplicationIdPort applicationIds;
 
     public ApplyCalculationSnapshotService(
             ExecutionContextPort executionContext,
             TransactionPort transactions,
-            AgreementPort agreements,
-            ApprovalEvidencePort approvals,
             ApplicationIdPort applicationIds) {
         this.executionContext = Objects.requireNonNull(executionContext, "executionContext");
         this.transactions = Objects.requireNonNull(transactions, "transactions");
-        this.agreements = Objects.requireNonNull(agreements, "agreements");
-        this.approvals = Objects.requireNonNull(approvals, "approvals");
         this.applicationIds = Objects.requireNonNull(applicationIds, "applicationIds");
     }
 
@@ -51,26 +46,29 @@ public final class ApplyCalculationSnapshotService implements CalculationApplica
 
         String fingerprint = requestFingerprint(command);
         return transactions.inTransaction(work -> {
+            work.setTenantScope(context.tenantId(), context.companyId());
             IdempotencyRecord existing = work.findIdempotency(
                     context.tenantId(), context.companyId(), command.idempotencyKey());
             if (existing != null) {
                 if (!existing.requestFingerprint().equals(fingerprint))
-                    return new Conflict(existing.applicationId(), CalculationApplicationPort.ConflictReason.IDEMPOTENCY_KEY_REUSED);
+                    return new Conflict(existing.applicationId(), ConflictReason.IDEMPOTENCY_KEY_REUSED);
                 return new AlreadyApplied(existing.applicationId(), existing.aggregateSequence());
             }
 
             AgreementState agreement = Objects.requireNonNull(
-                    agreements.find(snapshot.tenantId(), snapshot.companyId(), snapshot.agreementId()),
-                    "agreement lookup result");
+                    work.findAgreementForUpdate(snapshot.agreementId()), "agreement lookup result");
             if (!agreement.active()) throw new ApplicationRejectedException("agreement is not active");
             if (agreement.revision() != snapshot.agreementRevision())
                 throw new ApplicationRejectedException("calculation references a stale agreement revision");
             requireEqual(agreement.shariaPolicyId(), snapshot.shariaPolicyId(), "agreement policy mismatch");
             requireEqual(agreement.shariaPolicyVersion(), snapshot.shariaPolicyVersion(), "agreement policy version mismatch");
+            for (CalculationSnapshot.AllocationLine line : snapshot.allocations()) {
+                if (!agreement.partyIds().contains(line.partyId()))
+                    throw new ApplicationRejectedException("allocation references a party outside the agreement revision");
+            }
 
             ApprovalEvidence evidence = Objects.requireNonNull(
-                    approvals.find(command.tenantId(), command.companyId(), command.approval().approvalId()),
-                    "approval evidence lookup result");
+                    work.findApprovalForUpdate(command.approval().approvalId()), "approval evidence lookup result");
             if (!evidence.authorizedReviewer())
                 throw new ApplicationRejectedException("approval reviewer is not authorized");
             requireEqual(evidence.approvedBy(), command.approval().approvedBy(), "approval reviewer mismatch");
@@ -107,8 +105,6 @@ public final class ApplyCalculationSnapshotService implements CalculationApplica
     }
 
     private static String requestFingerprint(ApplyCalculationSnapshot command) {
-        // The immutable snapshot hash plus approval identity and request scope
-        // define the semantic request. Correlation metadata is intentionally excluded.
         String[] fields = {"apply-calculation:v1", command.tenantId(), command.companyId(),
                 command.actorRef(), command.calculation().contentHash(), command.approval().approvalId(),
                 command.approval().calculationHash(), command.approval().policyId(),
@@ -136,10 +132,12 @@ public final class ApplyCalculationSnapshotService implements CalculationApplica
         }
     }
 
-    public record AgreementState(boolean active, int revision, String shariaPolicyId, String shariaPolicyVersion) {
+    public record AgreementState(boolean active, int revision, String shariaPolicyId,
+                                 String shariaPolicyVersion, Set<String> partyIds) {
         public AgreementState {
             if (revision < 1) throw new IllegalArgumentException("revision must be positive");
             required(shariaPolicyId, "shariaPolicyId"); required(shariaPolicyVersion, "shariaPolicyVersion");
+            partyIds = Set.copyOf(Objects.requireNonNull(partyIds, "partyIds"));
         }
     }
 
@@ -175,21 +173,18 @@ public final class ApplyCalculationSnapshotService implements CalculationApplica
     }
 
     @FunctionalInterface public interface ExecutionContextPort { ExecutionContext current(); }
-    @FunctionalInterface public interface AgreementPort {
-        AgreementState find(String tenantId, String companyId, String agreementId);
-    }
-    @FunctionalInterface public interface ApprovalEvidencePort {
-        ApprovalEvidence find(String tenantId, String companyId, String approvalId);
-    }
     @FunctionalInterface public interface ApplicationIdPort { String nextId(); }
 
-    /** A transaction callback; all methods must share the same commit/rollback boundary. */
     @FunctionalInterface public interface TransactionPort {
         <T> T inTransaction(Function<Work, T> callback);
     }
 
+    /** Every method executes on the transaction-bound connection and tenant scope. */
     public interface Work {
+        void setTenantScope(String tenantId, String companyId);
         IdempotencyRecord findIdempotency(String tenantId, String companyId, String key);
+        AgreementState findAgreementForUpdate(String agreementId);
+        ApprovalEvidence findApprovalForUpdate(String approvalId);
         long appendPartnerMovements(String applicationId, CalculationSnapshot snapshot,
                                     String actorRef, Instant occurredAt);
         void recordApplication(ApplicationRecord record);
