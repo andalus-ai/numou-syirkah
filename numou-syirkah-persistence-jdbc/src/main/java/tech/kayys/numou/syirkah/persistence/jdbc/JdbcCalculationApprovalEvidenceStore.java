@@ -9,7 +9,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
-import java.util.Objects;\nimport java.util.Locale;
+import java.util.Objects;
 
 /** PostgreSQL persistence for immutable approval and append-only revocation evidence. */
 public final class JdbcCalculationApprovalEvidenceStore implements CalculationApprovalEvidenceStore {
