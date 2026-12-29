@@ -105,7 +105,7 @@ class JdbcPartnerEconomicLedgerStoreIntegrationTest {
         var first = command("command-2", "fingerprint-2", 0,
                 movement("movement-3", "partner-a", PartnerEconomicMovement.MovementType.CAPITAL_CONTRIBUTION, null, "100", 1));
         store.append(first);
-        var conflicting = command("command-3", "different-fingerprint", 0,
+        var conflicting = command("command-2", "different-fingerprint", 0,
                 movement("movement-4", "partner-a", PartnerEconomicMovement.MovementType.CAPITAL_CONTRIBUTION, null, "200", 1));
 
         assertThrows(JdbcPartnerEconomicLedgerStore.IdempotencyConflictException.class,
