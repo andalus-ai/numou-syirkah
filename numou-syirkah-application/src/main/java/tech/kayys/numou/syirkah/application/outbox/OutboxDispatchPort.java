@@ -11,6 +11,8 @@ public interface OutboxDispatchPort {
     boolean markPublished(String tenantId, String companyId, String eventId, String leaseToken, Instant publishedAt);
     FailureDisposition markFailed(String tenantId, String companyId, String eventId, String leaseToken,
                                   String error, Instant retryAt, int maxAttempts);
+    boolean replayDeadLetter(String tenantId, String companyId, String eventId,
+                             String actorRef, String reason, Instant requestedAt);
 
     record ClaimRequest(String tenantId, String companyId, String workerId, int batchSize,
                         Duration leaseDuration) {
@@ -20,7 +22,7 @@ public interface OutboxDispatchPort {
             workerId = required(workerId, "workerId");
             if (batchSize < 1 || batchSize > 500) throw new IllegalArgumentException("batchSize must be 1..500");
             Objects.requireNonNull(leaseDuration, "leaseDuration");
-            if (leaseDuration.isZero() || leaseDuration.isNegative()) throw new IllegalArgumentException("leaseDuration must be positive");
+            if (leaseDuration.isZero() || leaseDuration.isNegative() || leaseDuration.toMillis() < 1) throw new IllegalArgumentException("leaseDuration must be at least one millisecond");
         }
     }
 
