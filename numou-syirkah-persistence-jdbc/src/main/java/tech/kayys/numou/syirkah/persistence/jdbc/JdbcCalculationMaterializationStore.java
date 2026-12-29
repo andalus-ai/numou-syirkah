@@ -3,7 +3,7 @@ package tech.kayys.numou.syirkah.persistence.jdbc;
 import tech.kayys.numou.syirkah.application.calculation.ApplyCalculationSnapshot;
 import tech.kayys.numou.syirkah.application.calculation.CalculationMaterializationStore;
 import tech.kayys.numou.syirkah.application.ledger.PartnerEconomicLedgerStore;
-import tech.kayys.numou.syirkah.domain.calculation.CalculationSnapshot;
+import tech.kayys.numou.syirkah.domain.calculation.CalculationSnapshot;\nimport tech.kayys.numou.syirkah.domain.ledger.PartnerEconomicMovement;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
@@ -89,11 +89,38 @@ public final class JdbcCalculationMaterializationStore implements CalculationMat
                 || approval.approvedAt().isAfter(application.requestedAt())) {
             throw new MaterializationEvidenceException("application approval is not valid for this calculation");
         }
-        if (command.movements().stream().anyMatch(movement ->
-                !movement.sourceContentHash().equals(calculation.contentHash())
-                        || !movement.agreementId().equals(calculation.agreementId())
-                        || movement.agreementRevision() != calculation.agreementRevision())) {
-            throw new MaterializationEvidenceException("economic movements are not derived from this calculation snapshot");
+        PartnerEconomicMovement.MovementType expectedType = switch (calculation.resultType()) {
+            case PROFIT -> PartnerEconomicMovement.MovementType.PROFIT_ENTITLEMENT;
+            case LOSS -> PartnerEconomicMovement.MovementType.LOSS_ALLOCATION;
+            default -> throw new MaterializationEvidenceException(
+                    "only approved profit/loss calculations can create economic movements");
+        };
+        if (command.movements().size() != calculation.allocations().size()) {
+            throw new MaterializationEvidenceException("movement count does not match calculation allocations");
+        }
+        String expectedSource = "calculation:" + calculation.calculationId()
+                + ":approval:" + approval.approvalId();
+        String expectedEvidence = "syirkah-calculation://" + calculation.calculationId()
+                + "/" + calculation.contentHash();
+        for (int i = 0; i < calculation.allocations().size(); i++) {
+            var allocation = calculation.allocations().get(i);
+            var movement = command.movements().get(i);
+            if (!movement.sourceContentHash().equals(calculation.contentHash())
+                    || !movement.agreementId().equals(calculation.agreementId())
+                    || movement.agreementRevision() != calculation.agreementRevision()
+                    || !movement.tenantId().equals(calculation.tenantId())
+                    || !movement.companyId().equals(calculation.companyId())
+                    || !movement.partyId().equals(allocation.partyId())
+                    || movement.amount().compareTo(allocation.amount()) != 0
+                    || movement.type() != expectedType
+                    || !movement.currencyCode().equals(calculation.currencyCode())
+                    || movement.currencyScale() != calculation.currencyScale()
+                    || !movement.sourceReference().equals(expectedSource)
+                    || !movement.evidenceReference().equals(expectedEvidence)
+                    || !movement.occurredAt().equals(application.requestedAt())) {
+                throw new MaterializationEvidenceException(
+                        "economic movement does not exactly match its immutable calculation allocation");
+            }
         }
     }
 
