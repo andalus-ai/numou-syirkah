@@ -94,7 +94,7 @@ public final class JdbcOutboxDispatchPort implements OutboxDispatchPort {
                     claimed_by = NULL, lease_token = NULL, lease_until = NULL, last_error = NULL
                 WHERE tenant_id = ? AND company_id = ? AND event_id = ?
                   AND delivery_state = 'IN_FLIGHT' AND lease_token = ?
-                  AND lease_until > ?
+                  AND lease_until > clock_timestamp()
                 """, publishedAt, publishedAt);
     }
 
@@ -152,7 +152,6 @@ public final class JdbcOutboxDispatchPort implements OutboxDispatchPort {
                 statement.setString(4, companyId);
                 statement.setString(5, eventId);
                 statement.setObject(6, UUID.fromString(leaseToken));
-                statement.setTimestamp(7, Timestamp.from(Instant.now()));
                 boolean updated = statement.executeUpdate() == 1;
                 connection.commit();
                 return updated;
