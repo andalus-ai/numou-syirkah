@@ -1,5 +1,19 @@
 -- Durable Syirkah partner economic subledger.
--- Separate from syirkah_partner_movement, which stores calculation-application rows.
+-- Its sequence is intentionally separate from calculation-application sequencing.
+CREATE TABLE syirkah_economic_ledger_sequence (
+    tenant_id varchar(128) NOT NULL,
+    company_id varchar(128) NOT NULL,
+    agreement_id varchar(128) NOT NULL,
+    last_sequence bigint NOT NULL CHECK (last_sequence > 0),
+    PRIMARY KEY (tenant_id, company_id, agreement_id)
+);
+
+ALTER TABLE syirkah_economic_ledger_sequence ENABLE ROW LEVEL SECURITY;
+CREATE POLICY syirkah_economic_ledger_sequence_tenant_scope ON syirkah_economic_ledger_sequence
+    USING (tenant_id = current_setting('app.tenant_id', true)
+       AND company_id = current_setting('app.company_id', true))
+    WITH CHECK (tenant_id = current_setting('app.tenant_id', true)
+            AND company_id = current_setting('app.company_id', true));
 CREATE TABLE syirkah_economic_movement (
     movement_id varchar(128) NOT NULL,
     tenant_id varchar(128) NOT NULL,
