@@ -96,3 +96,6 @@ Consumer integrations can validate incoming event type, writer schema version, c
 
 
 The broker-neutral consumer runtime provides lifecycle management, schema validation, inbox-aware processing, retry classification, durable quarantine boundaries and health/observer hooks. See [Consumer Runtime and Failure Recovery](docs/architecture/CONSUMER-RUNTIME-AND-FAILURE-RECOVERY.md).
+
+
+The JDBC persistence adapter composes consumer processing with the transactional inbox so deduplication and business writes share one PostgreSQL transaction. See [Consumer Runtime and Failure Recovery](docs/architecture/CONSUMER-RUNTIME-AND-FAILURE-RECOVERY.md).
