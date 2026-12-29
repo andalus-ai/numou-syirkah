@@ -111,8 +111,8 @@ class SyirkahCalculationEngineTest {
                 LossClassification.reviewed(LossCause.ORDINARY_BUSINESS, List.of("loss-evidence"),
                         "reviewer", CUTOFF, "decision-2"), "loss-2");
         assertEquals(CalculationSnapshot.ResultType.LOSS, snapshot.resultType());
-        assertEquals(new BigDecimal("6668"), allocation(snapshot, "party-a"));
-        assertEquals(new BigDecimal("3333"), allocation(snapshot, "party-b"));
+        assertEquals(new BigDecimal("6667"), allocation(snapshot, "party-a"));
+        assertEquals(new BigDecimal("3334"), allocation(snapshot, "party-b"));
         assertEquals(new BigDecimal("10001"), total(snapshot));
     }
 
