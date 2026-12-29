@@ -55,3 +55,35 @@ Every concrete provider adapter should verify:
 - consumer inbox deduplication makes duplicate delivery safe.
 
 No provider-specific dependency is introduced by this contract.
+
+
+## Consumer schema validation
+
+The application module also provides `ReceivedEvent` and an immutable
+`EventSchemaRegistry`. Broker adapters map trusted transport headers and
+message bytes into a `ReceivedEvent`; the consumer resolves the exact
+`eventType + schemaVersion` registration and checks content type before
+payload validation.
+
+Compatibility is explicit, not inferred. A consumer that supports writer
+versions 1 and 2 registers both versions, each with its own validator (and,
+where needed, a version-specific normalization step in the consumer
+composition). An unregistered event type/version or content type is rejected
+before the handler runs. Do not silently treat an unknown future version as
+the latest known schema.
+
+Recommended processing order:
+
+1. Authenticate the broker delivery and map its trusted tenant/company and
+   event metadata into `ReceivedEvent`.
+2. Validate exact event type, writer schema version, content type and payload.
+3. Pass the validated event ID and scope to the existing transactional inbox.
+4. Perform consumer business writes using the same transaction as the inbox
+   insert; commit both together.
+5. Acknowledge the broker delivery only after the inbox transaction commits.
+
+The schema registry is not an authorization system. Tenant/company headers
+must be bound to authenticated transport context, and the inbox must continue
+to enforce database tenant isolation. Unsupported schemas should be routed
+to an operational quarantine/dead-letter path by the broker adapter; they
+must not be acknowledged as successfully processed.
