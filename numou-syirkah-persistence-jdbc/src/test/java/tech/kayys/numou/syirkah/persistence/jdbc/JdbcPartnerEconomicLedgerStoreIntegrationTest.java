@@ -90,12 +90,14 @@ class JdbcPartnerEconomicLedgerStoreIntegrationTest {
 
         assertEquals(PartnerEconomicLedgerStore.AppendStatus.APPENDED, first.status());
         assertEquals(PartnerEconomicLedgerStore.AppendStatus.ALREADY_APPENDED, replay.status());
-        assertEquals(first, new PartnerEconomicLedgerStore.AppendReceipt(
-                replay.eventId(), replay.firstSequence(), replay.lastSequence(), PartnerEconomicLedgerStore.AppendStatus.APPENDED));
+        assertEquals(first.eventId(), replay.eventId());
+        assertEquals(first.firstSequence(), replay.firstSequence());
+        assertEquals(first.lastSequence(), replay.lastSequence());
         assertEquals(2, count("syirkah_economic_movement"));
         assertEquals(1, count("syirkah_economic_command"));
         assertEquals(1, count("syirkah_outbox"));
-        assertEquals(2, count("syirkah_economic_ledger_sequence"));
+        assertEquals(1, count("syirkah_economic_ledger_sequence"));
+        assertEquals(2, sequenceValue());
     }
 
     @Test
@@ -212,6 +214,22 @@ class JdbcPartnerEconomicLedgerStoreIntegrationTest {
             }
         } catch (SQLException failure) {
             throw new IllegalStateException("Unable to count " + table, failure);
+        }
+    }
+
+    private static long sequenceValue() {
+        try (Connection connection = application.getConnection()) {
+            connection.setAutoCommit(false);
+            setScope(connection);
+            try (Statement statement = connection.createStatement();
+                 ResultSet rows = statement.executeQuery("SELECT last_sequence FROM syirkah_economic_ledger_sequence WHERE tenant_id = '" + TENANT + "' AND company_id = '" + COMPANY + "' AND agreement_id = '" + AGREEMENT + "'")) {
+                assertTrue(rows.next());
+                long result = rows.getLong(1);
+                connection.commit();
+                return result;
+            }
+        } catch (SQLException failure) {
+            throw new IllegalStateException("Unable to read economic ledger sequence", failure);
         }
     }
 
