@@ -42,6 +42,8 @@ public record ApplyCalculationSnapshot(
         Objects.requireNonNull(requestedAt, "requestedAt");
         correlationId = required(correlationId, "correlationId");
         causationId = required(causationId, "causationId");
+        if (!tenantId.equals(calculation.tenantId()) || !companyId.equals(calculation.companyId()))
+            throw new IllegalArgumentException("application scope does not match calculation scope");
         if (!calculation.hasValidContentHash()) throw new IllegalArgumentException("calculation content hash mismatch");
         if (approval.state() != ApprovalState.APPROVED) throw new IllegalArgumentException("calculation is not approved");
         if (approval.approvedAt().isAfter(requestedAt))
