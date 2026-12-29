@@ -149,6 +149,23 @@ public final class JdbcOutboxDispatchPort implements OutboxDispatchPort {
             connection.setAutoCommit(false);
             setScope(connection, tenantId, companyId);
             String previousError;
+            try (PreparedStatement select = connection.prepareStatement("""
+                    SELECT last_error FROM syirkah_outbox
+                    WHERE tenant_id = ? AND company_id = ? AND event_id = ?
+                      AND delivery_state = 'DEAD'
+                    FOR UPDATE
+                    """)) {
+                select.setString(1, tenantId);
+                select.setString(2, companyId);
+                select.setString(3, eventId);
+                try (ResultSet rows = select.executeQuery()) {
+                    if (!rows.next()) {
+                        connection.commit();
+                        return false;
+                    }
+                    previousError = rows.getString(1);
+                }
+            }
             try (PreparedStatement update = connection.prepareStatement("""
                     UPDATE syirkah_outbox
                     SET delivery_state = 'PENDING', attempts_in_cycle = 0,
@@ -156,19 +173,12 @@ public final class JdbcOutboxDispatchPort implements OutboxDispatchPort {
                         claimed_by = NULL, lease_token = NULL, lease_until = NULL
                     WHERE tenant_id = ? AND company_id = ? AND event_id = ?
                       AND delivery_state = 'DEAD'
-                    RETURNING last_error
                     """)) {
                 update.setTimestamp(1, Timestamp.from(requestedAt));
                 update.setString(2, tenantId);
                 update.setString(3, companyId);
                 update.setString(4, eventId);
-                try (ResultSet rows = update.executeQuery()) {
-                    if (!rows.next()) {
-                        connection.commit();
-                        return false;
-                    }
-                    previousError = rows.getString(1);
-                }
+                if (update.executeUpdate() != 1) throw new SQLException("dead-letter state changed while locked");
             }
             try (PreparedStatement audit = connection.prepareStatement("""
                     INSERT INTO syirkah_outbox_replay
