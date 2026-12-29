@@ -33,23 +33,7 @@ public final class JdbcPartnerEconomicLedgerStore implements PartnerEconomicLedg
             boolean previousAutoCommit = connection.getAutoCommit();
             try {
                 connection.setAutoCommit(false);
-                setScope(connection, command.tenantId(), command.companyId());
-                lock(connection, "agreement", command.tenantId(), command.companyId(), command.agreementId());
-                lock(connection, "idempotency", command.tenantId(), command.companyId(), command.idempotencyKey());
-
-                AppendReceipt existing = findIdempotency(connection, command);
-                if (existing != null) {
-                    connection.commit();
-                    return existing;
-                }
-
-                validateAgainstPersistedLedger(connection, command);
-                allocateSequence(connection, command);
-                insertMovements(connection, command);
-                insertOutbox(connection, command);
-                AppendReceipt receipt = new AppendReceipt(command.eventId(),
-                        command.expectedLastSequence() + 1, command.resultingLastSequence(), AppendStatus.APPENDED);
-                insertIdempotency(connection, command, receipt);
+                AppendReceipt receipt = appendWithinTransaction(connection, command);
                 connection.commit();
                 return receipt;
             } catch (RuntimeException | SQLException | Error failure) {
@@ -64,6 +48,28 @@ public final class JdbcPartnerEconomicLedgerStore implements PartnerEconomicLedg
         } catch (SQLException failure) {
             throw new PersistenceException("Unable to acquire or close Syirkah database connection", failure);
         }
+    }
+
+    /**
+     * Appends using the caller's transaction. The caller owns commit/rollback;
+     * this method never changes auto-commit or closes the connection.
+     */
+    AppendReceipt appendWithinTransaction(Connection connection, AppendCommand command) throws SQLException {
+        setScope(connection, command.tenantId(), command.companyId());
+        lock(connection, "agreement", command.tenantId(), command.companyId(), command.agreementId());
+        lock(connection, "idempotency", command.tenantId(), command.companyId(), command.idempotencyKey());
+
+        AppendReceipt existing = findIdempotency(connection, command);
+        if (existing != null) return existing;
+
+        validateAgainstPersistedLedger(connection, command);
+        allocateSequence(connection, command);
+        insertMovements(connection, command);
+        insertOutbox(connection, command);
+        AppendReceipt receipt = new AppendReceipt(command.eventId(),
+                command.expectedLastSequence() + 1, command.resultingLastSequence(), AppendStatus.APPENDED);
+        insertIdempotency(connection, command, receipt);
+        return receipt;
     }
 
     private static AppendReceipt findIdempotency(Connection connection, AppendCommand command) throws SQLException {
