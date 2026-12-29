@@ -44,11 +44,17 @@ CREATE POLICY syirkah_inbox_tenant_scope ON syirkah_inbox
     WITH CHECK (tenant_id = current_setting('app.tenant_id', true)
             AND company_id = current_setting('app.company_id', true));
 
+ALTER TABLE syirkah_outbox
+    ADD CONSTRAINT uq_syirkah_outbox_scope_event UNIQUE (tenant_id, company_id, event_id);
+
 CREATE TABLE syirkah_outbox_replay (
     replay_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id varchar(128) NOT NULL,
     company_id varchar(128) NOT NULL,
-    event_id varchar(128) NOT NULL REFERENCES syirkah_outbox(event_id),
+    event_id varchar(128) NOT NULL,
+    CONSTRAINT fk_syirkah_outbox_replay_event
+        FOREIGN KEY (tenant_id, company_id, event_id)
+        REFERENCES syirkah_outbox (tenant_id, company_id, event_id),
     replayed_by varchar(128) NOT NULL,
     reason varchar(2000) NOT NULL,
     previous_error text,
