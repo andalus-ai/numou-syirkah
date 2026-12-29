@@ -2,9 +2,6 @@ name: Syirkah Maven Verification
 
 on:
   push:
-    branches:
-      - main
-      - docs/syirkah-extraction-baseline
   pull_request:
   workflow_dispatch:
 

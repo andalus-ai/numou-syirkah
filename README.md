@@ -2,19 +2,22 @@
 
 Numou Syirkah is the domain capability for Sharia-specific partnership agreements and their economic lifecycle. It is designed for use by Syirkah Preneur, Syirkah.com / BOSS and other Numou consumers without imposing Syirkah semantics on conventional business capabilities.
 
-**Current state:** initial executable domain/application foundation. The repository now contains a framework-neutral calculation snapshot model, deterministic content hashing, allocation invariants, an approved-snapshot application envelope and an application port. Initial Maven reactor validation and domain/application JUnit tests passed in [CI run 52457268001](https://github.com/andalus-ai/numou-syirkah/actions/runs/52457268001). Durable persistence, adapters, migrations, agreement lifecycle, subledger implementation and production integration remain unimplemented. The Finance source modules remain transitional and must not be removed before compatibility-preserving extraction.
+**Current state:** executable framework-neutral domain and application foundation. The application module now includes a transactional orchestration service for approved calculation snapshots, with trusted execution-context checks, agreement-revision and approval-evidence revalidation, canonical idempotency fingerprints, exact partner movement application, application records and transactional outbox contracts. The service delegates atomic durability to ports; no JDBC/JPA adapter, database migration, durable repository, concurrency integration test or production runtime is included yet. The original domain/application baseline passed [CI run 52457268001](https://github.com/andalus-ai/numou-syirkah/actions/runs/52457268001); this branch's new workflow result must be checked before treating the new code as verified.
 
 ## Current modules
 
-- `numou-syirkah-domain`: immutable calculation artifact and domain-level validation; no framework dependency.
-- `numou-syirkah-application`: application command and port for applying approved snapshots; no persistence implementation yet.
+- `numou-syirkah-domain`: immutable calculation artifact, deterministic content hashing and allocation invariants.
+- `numou-syirkah-application`: application command/port and `ApplyCalculationSnapshotService`, orchestrating trusted context, agreement/approval verification, idempotency, partner movements, application record and outbox event.
 
-CI: [Maven verification workflow](.github/workflows/maven-verify.yml) installs the canonical Numou shared parent from Core and runs the complete current reactor.\n\nThe current Maven version is deliberately `0.2.0-SNAPSHOT` to avoid colliding with the existing `0.1.0-SNAPSHOT` Syirkah artifacts still built from `andalus-ai/numou-finance`. Do not publish or switch consumers until artifact coordinates, source ownership and migration sequencing are agreed.
+The `TransactionPort` contract requires idempotency lookup, agreement/approval reads, movement writes, application persistence and outbox enqueueing to share one durable transaction. A persistence adapter must enforce uniqueness and optimistic concurrency at the database boundary.
+
+CI: [Maven verification workflow](.github/workflows/maven-verify.yml) installs the canonical Numou shared parent from Core and runs the complete current reactor on pushed branches and pull requests.
+
+The current Maven version is deliberately `0.2.0-SNAPSHOT` to avoid colliding with the existing `0.1.0-SNAPSHOT` Syirkah artifacts still built from `andalus-ai/numou-finance`. Do not publish or switch consumers until artifact coordinates, source ownership and migration sequencing are agreed.
 
 ## Ownership
 
 Syirkah owns:
-
 - versioned Syirkah agreement/akad terms and effective lifecycle;
 - agreement-specific participant roles and contribution terms, using canonical Party references;
 - profit/loss allocation under the approved agreement and applicable policy version;
@@ -24,7 +27,6 @@ Syirkah owns:
 - coordination of approval and Sharia review evidence.
 
 Syirkah does not own:
-
 - canonical person, organization or Party identity;
 - generic partnership/collaboration lifecycle;
 - general-ledger accounts, journal posting or accounting periods;
