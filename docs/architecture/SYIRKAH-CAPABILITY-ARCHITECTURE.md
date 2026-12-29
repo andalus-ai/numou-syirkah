@@ -1,6 +1,6 @@
 # Syirkah Capability Architecture
 
-**Status:** Executable domain/application foundation with a transactional calculation-application orchestrator; durable adapters and production integration are not yet implemented.  
+**Status:** Executable domain/application foundation with a PostgreSQL transaction adapter baseline; PostgreSQL integration tests, automatic concurrent replay handling, outbox dispatch and production runtime wiring remain outstanding.  
 **Canonical repository:** `andalus-ai/numou-syirkah`  
 **Source implementations:** transitional modules in `andalus-ai/numou-finance`, inventoried in [Finance Source Migration Inventory](FINANCE-SOURCE-MIGRATION-INVENTORY.md).
 
@@ -181,9 +181,9 @@ Finance must not depend on Syirkah private packages. If bidirectional runtime or
 1. Complete the source mapping in [Finance Source Migration Inventory](FINANCE-SOURCE-MIGRATION-INVENTORY.md).
 2. Review and freeze [Canonical Calculation Application Contract](CALCULATION-APPLICATION-CONTRACT.md), including public Finance posting/payment ports.
 3. Complete domain/application invariants and unit tests in this repository; the initial calculation-application service now defines the transactional orchestration boundary.
-4. Implement a durable adapter that makes idempotency lookup, agreement/approval validation, partner movements, application record and outbox enqueue atomic; enforce uniqueness, concurrency control and tenant isolation.
+4. Complete the JDBC adapter integration: supply transaction-bound agreement/approval readers, translate concurrent idempotency conflicts into replay results, and verify atomicity, uniqueness, sequencing and tenant isolation with PostgreSQL integration tests.
 5. Verify immutable agreement-party membership, then migrate source data and artifacts with tenant/company-aware reconciliation and a rollback plan.
-6. Add persistence, outbox dispatch, authorization and Finance posting/payment adapters.
+6. Add durable outbox dispatch, authorization composition and Finance posting/payment adapters.
 7. Add REST/events only after public contracts and security behavior are tested.
 8. Run clean Maven builds, unit/property tests, PostgreSQL integration tests, architecture tests and consumer contract tests.
 9. Migrate all consumers; only then deprecate/remove the Finance source modules.
