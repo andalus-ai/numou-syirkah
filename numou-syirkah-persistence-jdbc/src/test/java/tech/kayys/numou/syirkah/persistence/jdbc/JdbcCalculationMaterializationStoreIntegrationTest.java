@@ -152,6 +152,36 @@ class JdbcCalculationMaterializationStoreIntegrationTest {
     }
 
     @Test
+    void rollsBackMovementSequenceAndIdempotencyWhenOutboxInsertFails() throws SQLException {
+        Fixture fixture = fixture();
+        approvals.record(fixture.evidence());
+        try (Connection connection = application.getConnection()) {
+            connection.setAutoCommit(false);
+            setScope(connection);
+            try (var statement = connection.prepareStatement("""
+                    INSERT INTO syirkah_outbox
+                    (event_id, tenant_id, company_id, aggregate_type, aggregate_id,
+                     aggregate_sequence, event_type, schema_version, payload, occurred_at)
+                    VALUES (?, ?, ?, 'TEST', 'collision', 1, 'SeedEvent', 1, '{}'::jsonb, ?)
+                    """)) {
+                statement.setString(1, fixture.appendCommand().eventId());
+                statement.setString(2, TENANT);
+                statement.setString(3, COMPANY);
+                statement.setTimestamp(4, java.sql.Timestamp.from(REQUESTED_AT));
+                statement.executeUpdate();
+            }
+            connection.commit();
+        }
+
+        assertThrows(JdbcPartnerEconomicLedgerStore.PersistenceException.class,
+                () -> materializer.materialize(fixture.application(), fixture.appendCommand()));
+        assertEquals(0, count("syirkah_economic_movement"));
+        assertEquals(0, count("syirkah_economic_command"));
+        assertEquals(0, count("syirkah_economic_ledger_sequence"));
+        assertEquals(1, count("syirkah_outbox"));
+    }
+
+    @Test
     void rejectsMovementAmountThatDoesNotMatchSnapshotAllocation() {
         Fixture fixture = fixture();
         approvals.record(fixture.evidence());
