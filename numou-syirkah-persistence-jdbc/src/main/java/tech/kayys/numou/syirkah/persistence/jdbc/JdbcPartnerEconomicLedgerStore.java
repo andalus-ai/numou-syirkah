@@ -2,6 +2,7 @@ package tech.kayys.numou.syirkah.persistence.jdbc;
 
 import tech.kayys.numou.syirkah.application.ledger.PartnerEconomicLedgerStore;
 import tech.kayys.numou.syirkah.domain.ledger.PartnerEconomicMovement;
+import tech.kayys.numou.syirkah.domain.ledger.PartnerEconomicLedger;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
@@ -9,6 +10,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -41,6 +43,7 @@ public final class JdbcPartnerEconomicLedgerStore implements PartnerEconomicLedg
                     return existing;
                 }
 
+                validateAgainstPersistedLedger(connection, command);
                 allocateSequence(connection, command);
                 insertMovements(connection, command);
                 insertOutbox(connection, command);
@@ -80,6 +83,48 @@ public final class JdbcPartnerEconomicLedgerStore implements PartnerEconomicLedg
                 }
                 return new AppendReceipt(rows.getString(2), rows.getLong(3), rows.getLong(4), AppendStatus.ALREADY_APPENDED);
             }
+        }
+    }
+
+
+    private static void validateAgainstPersistedLedger(Connection connection, AppendCommand command) throws SQLException {
+        String sql = """
+                SELECT movement_id, tenant_id, company_id, agreement_id, agreement_revision, party_id,
+                       movement_type, reversal_of_movement_id, amount, currency_code, currency_scale,
+                       source_reference, source_content_hash, evidence_reference, aggregate_sequence, occurred_at
+                FROM syirkah_economic_movement
+                WHERE tenant_id = ? AND company_id = ? AND agreement_id = ?
+                ORDER BY aggregate_sequence
+                """;
+        List<PartnerEconomicMovement> history = new ArrayList<>();
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, command.tenantId());
+            statement.setString(2, command.companyId());
+            statement.setString(3, command.agreementId());
+            try (ResultSet rows = statement.executeQuery()) {
+                while (rows.next()) {
+                    history.add(new PartnerEconomicMovement(
+                            rows.getString(1), rows.getString(2), rows.getString(3), rows.getString(4),
+                            rows.getInt(5), rows.getString(6), PartnerEconomicMovement.MovementType.valueOf(rows.getString(7)),
+                            rows.getString(8), rows.getBigDecimal(9), rows.getString(10), rows.getInt(11),
+                            rows.getString(12), rows.getString(13), rows.getString(14), rows.getLong(15),
+                            rows.getTimestamp(16).toInstant()));
+                }
+            }
+        }
+        PartnerEconomicLedger ledger = new PartnerEconomicLedger(command.tenantId(), command.companyId(),
+                command.agreementId(), command.currencyCode(), command.currencyScale(), history);
+        if (ledger.lastSequence() != command.expectedLastSequence()) {
+            throw new OptimisticConcurrencyException("agreement sequence changed; expected " + command.expectedLastSequence()
+                    + " but persisted history ends at " + ledger.lastSequence());
+        }
+        for (PartnerEconomicMovement movement : command.movements()) ledger.append(movement);
+        // Force projection invariants to be evaluated before any durable write.
+        var parties = command.movements().stream().map(PartnerEconomicMovement::partyId).distinct().toList();
+        for (String partyId : parties) {
+            ledger.capitalBalance(partyId);
+            ledger.profitEntitlement(partyId);
+            ledger.distributionLiability(partyId);
         }
     }
 
