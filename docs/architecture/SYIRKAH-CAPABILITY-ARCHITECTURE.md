@@ -163,7 +163,9 @@ Numou Syirkah
               └── payment execution / settlement
 ```
 
-Finance must not depend on Syirkah private packages. If bidirectional runtime orchestration is needed, place it in a composition adapter outside both domain modules.\n\nThe canonical calculation-to-subledger handoff is specified in [Canonical Calculation Application Contract](CALCULATION-APPLICATION-CONTRACT.md). It defines the immutable snapshot envelope, approval binding, hash validation, exact allocation application, idempotency, correction behavior and legacy bridge deprecation boundary. The legacy raw-business-result bridge is not an approved calculation application contract.
+Finance must not depend on Syirkah private packages. If bidirectional runtime orchestration is needed, place it in a composition adapter outside both domain modules.
+
+The canonical calculation-to-subledger handoff is specified in [Canonical Calculation Application Contract](CALCULATION-APPLICATION-CONTRACT.md). It defines the immutable snapshot envelope, approval binding, hash validation, exact allocation application, idempotency, correction behavior and legacy bridge deprecation boundary. The legacy raw-business-result bridge is not an approved calculation application contract.
 
 ## 7. Persistence and security invariants
 
