@@ -2,15 +2,17 @@ package tech.kayys.numou.syirkah.domain.ledger;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
 /**
- * In-memory aggregate rules for an append-only agreement economic stream.
- * Durable concurrency, idempotency and tenant isolation are enforced by the
- * application/persistence transaction, not by this aggregate alone.
+ * In-memory rules for an append-only agreement economic stream. Persisted
+ * history must be supplied in original sequence order; this aggregate refuses
+ * to silently repair or reorder an invalid event stream.
  */
 public final class PartnerEconomicLedger {
     private final String tenantId;
@@ -19,7 +21,8 @@ public final class PartnerEconomicLedger {
     private final String currencyCode;
     private final int currencyScale;
     private final List<PartnerEconomicMovement> movements;
-    private final Set<String> movementIds;
+    private final Map<String, PartnerEconomicMovement> movementsById;
+    private final Map<String, BigDecimal> reversedAmounts;
     private long lastSequence;
 
     public PartnerEconomicLedger(String tenantId, String companyId, String agreementId,
@@ -36,11 +39,10 @@ public final class PartnerEconomicLedger {
         this.currencyScale = currencyScale;
         if (currencyScale < 0 || currencyScale > 9) throw new IllegalArgumentException("currencyScale must be between 0 and 9");
         this.movements = new ArrayList<>();
-        this.movementIds = new HashSet<>();
+        this.movementsById = new HashMap<>();
+        this.reversedAmounts = new HashMap<>();
         this.lastSequence = 0;
-        Objects.requireNonNull(history, "history").stream()
-                .sorted(java.util.Comparator.comparingLong(PartnerEconomicMovement::aggregateSequence))
-                .forEach(this::append);
+        for (PartnerEconomicMovement movement : Objects.requireNonNull(history, "history")) append(movement);
     }
 
     public void append(PartnerEconomicMovement movement) {
@@ -55,8 +57,34 @@ public final class PartnerEconomicLedger {
         if (movement.aggregateSequence() != lastSequence + 1) {
             throw new IllegalArgumentException("movement sequence must be contiguous; expected " + (lastSequence + 1));
         }
-        if (!movementIds.add(movement.movementId())) throw new IllegalArgumentException("duplicate movement ID");
+        if (movementsById.containsKey(movement.movementId())) throw new IllegalArgumentException("duplicate movement ID");
+
+        PartnerEconomicMovement reversalTarget = null;
+        if (movement.type() == PartnerEconomicMovement.MovementType.REVERSAL) {
+            reversalTarget = movementsById.get(movement.reversalOfMovementId());
+            if (reversalTarget == null) throw new IllegalArgumentException("reversal target must be an earlier movement in this ledger");
+            if (reversalTarget.type() == PartnerEconomicMovement.MovementType.REVERSAL) {
+                throw new IllegalArgumentException("a reversal cannot reverse another reversal");
+            }
+            if (!reversalTarget.partyId().equals(movement.partyId())) {
+                throw new IllegalArgumentException("reversal party must match target movement");
+            }
+            BigDecimal alreadyReversed = reversedAmounts.getOrDefault(reversalTarget.movementId(), zero());
+            if (alreadyReversed.add(movement.amount()).compareTo(reversalTarget.amount()) > 0) {
+                throw new IllegalArgumentException("cumulative reversals exceed target movement amount");
+            }
+        }
+
+        // Validate the prospective event before mutating aggregate state.
+        if (reversalTarget != null) {
+            BigDecimal nextReversed = reversedAmounts.getOrDefault(reversalTarget.movementId(), zero()).add(movement.amount());
+            if (nextReversed.compareTo(reversalTarget.amount()) > 0) {
+                throw new IllegalArgumentException("cumulative reversals exceed target movement amount");
+            }
+            reversedAmounts.put(reversalTarget.movementId(), nextReversed);
+        }
         movements.add(movement);
+        movementsById.put(movement.movementId(), movement);
         lastSequence = movement.aggregateSequence();
     }
 
@@ -64,30 +92,40 @@ public final class PartnerEconomicLedger {
     public long lastSequence() { return lastSequence; }
 
     public BigDecimal capitalBalance(String partyId) {
-        BigDecimal balance = BigDecimal.ZERO.setScale(currencyScale);
+        BigDecimal balance = zero();
         for (PartnerEconomicMovement movement : movements) {
-            if (!movement.partyId().equals(partyId)) continue;
-            if (movement.increasesCapital()) balance = balance.add(movement.amount());
-            if (movement.decreasesCapital()) balance = balance.subtract(movement.amount());
+            if (!movement.partyId().equals(partyId) || movement.type() == PartnerEconomicMovement.MovementType.REVERSAL) continue;
+            BigDecimal amount = effectiveAmount(movement);
+            if (movement.increasesCapital()) balance = balance.add(amount);
+            if (movement.decreasesCapital()) balance = balance.subtract(amount);
         }
         if (balance.signum() < 0) throw new IllegalStateException("capital return exceeds contributed capital for party " + partyId);
         return balance;
     }
 
     public BigDecimal profitEntitlement(String partyId) {
-        return sum(partyId, PartnerEconomicMovement.MovementType.PROFIT_ENTITLEMENT)
-                .subtract(sum(partyId, PartnerEconomicMovement.MovementType.REVERSAL));
+        BigDecimal result = effectiveSum(partyId, PartnerEconomicMovement.MovementType.PROFIT_ENTITLEMENT);
+        if (result.signum() < 0) throw new IllegalStateException("profit entitlement cannot be negative");
+        return result;
     }
 
     public BigDecimal distributionLiability(String partyId) {
-        return sum(partyId, PartnerEconomicMovement.MovementType.DISTRIBUTION_LIABILITY_RECOGNITION)
-                .subtract(sum(partyId, PartnerEconomicMovement.MovementType.DISTRIBUTION_LIABILITY_SETTLEMENT));
+        BigDecimal recognized = effectiveSum(partyId, PartnerEconomicMovement.MovementType.DISTRIBUTION_LIABILITY_RECOGNITION);
+        BigDecimal settled = effectiveSum(partyId, PartnerEconomicMovement.MovementType.DISTRIBUTION_LIABILITY_SETTLEMENT);
+        if (settled.compareTo(recognized) > 0) throw new IllegalStateException("distribution settlements exceed recognized liability");
+        return recognized.subtract(settled);
     }
 
-    private BigDecimal sum(String partyId, PartnerEconomicMovement.MovementType type) {
+    private BigDecimal effectiveSum(String partyId, PartnerEconomicMovement.MovementType type) {
         return movements.stream().filter(m -> m.partyId().equals(partyId) && m.type() == type)
-                .map(PartnerEconomicMovement::amount).reduce(BigDecimal.ZERO.setScale(currencyScale), BigDecimal::add);
+                .map(this::effectiveAmount).reduce(zero(), BigDecimal::add);
     }
+
+    private BigDecimal effectiveAmount(PartnerEconomicMovement movement) {
+        return movement.amount().subtract(reversedAmounts.getOrDefault(movement.movementId(), zero()));
+    }
+
+    private BigDecimal zero() { return BigDecimal.ZERO.setScale(currencyScale); }
 
     private static String required(String value, String name) {
         Objects.requireNonNull(value, name);
