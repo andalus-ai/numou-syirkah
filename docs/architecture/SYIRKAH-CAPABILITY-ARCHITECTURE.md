@@ -179,8 +179,8 @@ Finance must not depend on Syirkah private packages. If bidirectional runtime or
 ## 8. Extraction and implementation gates
 
 1. Complete the source mapping in [Finance Source Migration Inventory](FINANCE-SOURCE-MIGRATION-INVENTORY.md).
-2. Agree on the canonical agreement/calculation contract and public Finance posting/payment ports.
-3. Build a domain-only foundation and invariant/property tests in this repository.
+2. Review and freeze [Canonical Calculation Application Contract](CALCULATION-APPLICATION-CONTRACT.md), including public Finance posting/payment ports.
+3. Complete domain/application invariants and tests in this repository.
 4. Migrate source data and artifacts with tenant/company-aware reconciliation and a rollback plan.
 5. Add application use cases, durable persistence, transactional outbox and authorization adapters.
 6. Add REST/events only after public contracts and security behavior are tested.
