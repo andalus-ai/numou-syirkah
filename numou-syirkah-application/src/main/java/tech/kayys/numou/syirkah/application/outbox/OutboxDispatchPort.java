@@ -13,7 +13,7 @@ public interface OutboxDispatchPort {
                                   String error, Instant retryAt, int maxAttempts);
 
     record ClaimRequest(String tenantId, String companyId, String workerId, int batchSize,
-                        Duration leaseDuration, Instant now) {
+                        Duration leaseDuration) {
         public ClaimRequest {
             tenantId = required(tenantId, "tenantId");
             companyId = required(companyId, "companyId");
@@ -21,7 +21,6 @@ public interface OutboxDispatchPort {
             if (batchSize < 1 || batchSize > 500) throw new IllegalArgumentException("batchSize must be 1..500");
             Objects.requireNonNull(leaseDuration, "leaseDuration");
             if (leaseDuration.isZero() || leaseDuration.isNegative()) throw new IllegalArgumentException("leaseDuration must be positive");
-            Objects.requireNonNull(now, "now");
         }
     }
 
