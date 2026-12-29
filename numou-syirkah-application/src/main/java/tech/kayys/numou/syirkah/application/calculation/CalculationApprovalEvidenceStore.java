@@ -2,6 +2,7 @@ package tech.kayys.numou.syirkah.application.calculation;
 
 import java.time.Instant;
 import java.util.Objects;
+import java.util.Locale;
 
 /**
  * Durable projection of a governance decision required by the Syirkah
@@ -22,7 +23,7 @@ public interface CalculationApprovalEvidenceStore {
             companyId = required(companyId, "companyId");
             approvalId = required(approvalId, "approvalId");
             calculationId = required(calculationId, "calculationId");
-            calculationHash = required(calculationHash, "calculationHash").toLowerCase();
+            calculationHash = required(calculationHash, "calculationHash").toLowerCase(Locale.ROOT);
             if (!calculationHash.matches("[0-9a-f]{64}"))
                 throw new IllegalArgumentException("calculationHash must be SHA-256 hex");
             agreementId = required(agreementId, "agreementId");
