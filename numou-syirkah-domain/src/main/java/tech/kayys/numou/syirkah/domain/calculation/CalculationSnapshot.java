@@ -20,6 +20,8 @@ import java.util.Set;
  * approval workflow, journal or payment behavior.
  */
 public record CalculationSnapshot(
+        String tenantId,
+        String companyId,
         String calculationId,
         String agreementId,
         int agreementRevision,
@@ -59,6 +61,8 @@ public record CalculationSnapshot(
     }
 
     public CalculationSnapshot {
+        tenantId = required(tenantId, "tenantId");
+        companyId = required(companyId, "companyId");
         calculationId = required(calculationId, "calculationId");
         agreementId = required(agreementId, "agreementId");
         if (agreementRevision < 1) throw new IllegalArgumentException("agreementRevision must be positive");
@@ -100,6 +104,8 @@ public record CalculationSnapshot(
     public String computeContentHash() {
         StringBuilder canonical = new StringBuilder();
         append(canonical, "syirkah-calculation:v1");
+        append(canonical, tenantId);
+        append(canonical, companyId);
         append(canonical, calculationId);
         append(canonical, agreementId);
         append(canonical, Integer.toString(agreementRevision));
@@ -139,16 +145,16 @@ public record CalculationSnapshot(
     }
 
     public static CalculationSnapshot create(
-            String calculationId, String agreementId, int agreementRevision, String sourceCloseId,
+            String tenantId, String companyId, String calculationId, String agreementId, int agreementRevision, String sourceCloseId,
             LocalDate periodStart, LocalDate periodEnd, Instant sourceCutoffAt,
             String algorithmId, String algorithmVersion, String shariaPolicyId, String shariaPolicyVersion,
             String currencyCode, int currencyScale, BigDecimal netResult, ResultType resultType,
             LossClassification lossClassification, List<AllocationLine> allocations, List<String> evidenceRefs) {
-        CalculationSnapshot unhashed = new CalculationSnapshot(calculationId, agreementId, agreementRevision,
+        CalculationSnapshot unhashed = new CalculationSnapshot(tenantId, companyId, calculationId, agreementId, agreementRevision,
                 sourceCloseId, periodStart, periodEnd, sourceCutoffAt, algorithmId, algorithmVersion,
                 shariaPolicyId, shariaPolicyVersion, currencyCode, currencyScale, netResult, resultType,
                 lossClassification, allocations, evidenceRefs, "0".repeat(64));
-        return new CalculationSnapshot(calculationId, agreementId, agreementRevision, sourceCloseId,
+        return new CalculationSnapshot(tenantId, companyId, calculationId, agreementId, agreementRevision, sourceCloseId,
                 periodStart, periodEnd, sourceCutoffAt, algorithmId, algorithmVersion, shariaPolicyId,
                 shariaPolicyVersion, currencyCode, currencyScale, netResult, resultType, lossClassification,
                 allocations, evidenceRefs, unhashed.computeContentHash());
