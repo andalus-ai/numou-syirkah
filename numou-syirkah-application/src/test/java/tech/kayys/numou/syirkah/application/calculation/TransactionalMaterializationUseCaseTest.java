@@ -35,8 +35,8 @@ class TransactionalMaterializationUseCaseTest {
             invoked.set(true);
             assertSame(application, actualApplication);
             assertEquals("agreement-1", command.agreementId());
-            assertEquals(PartnerEconomicLedgerStore.AppendStatus.APPENDED,
-                    PartnerEconomicLedgerStore.AppendStatus.APPENDED);
+            assertEquals(1, command.movements().size());
+            assertEquals(calculation.contentHash(), command.movements().get(0).sourceContentHash());
             return new PartnerEconomicLedgerStore.AppendReceipt(
                     command.eventId(), 1, command.resultingLastSequence(),
                     PartnerEconomicLedgerStore.AppendStatus.APPENDED);
