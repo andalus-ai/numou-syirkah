@@ -3,14 +3,19 @@ package tech.kayys.numou.syirkah.persistence.jdbc;
 import tech.kayys.numou.syirkah.application.calculation.ApplyCalculationSnapshot;
 import tech.kayys.numou.syirkah.application.calculation.CalculationMaterializationStore;
 import tech.kayys.numou.syirkah.application.ledger.PartnerEconomicLedgerStore;
-import tech.kayys.numou.syirkah.domain.calculation.CalculationSnapshot;\nimport tech.kayys.numou.syirkah.domain.ledger.PartnerEconomicMovement;
+import tech.kayys.numou.syirkah.domain.calculation.CalculationSnapshot;
+import tech.kayys.numou.syirkah.domain.ledger.PartnerEconomicMovement;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
-import java.sql.SQLException;\nimport java.nio.ByteBuffer;\nimport java.nio.charset.StandardCharsets;\nimport java.security.MessageDigest;\nimport java.security.NoSuchAlgorithmException;\nimport java.util.HexFormat;
-import java.sql.Timestamp;
+import java.sql.SQLException;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.Objects;
 
 /**
