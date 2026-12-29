@@ -22,11 +22,13 @@ CREATE TABLE syirkah_economic_movement (
     aggregate_sequence bigint NOT NULL CHECK (aggregate_sequence > 0),
     occurred_at timestamptz NOT NULL,
     PRIMARY KEY (tenant_id, company_id, movement_id),
+    CONSTRAINT uq_syirkah_economic_movement_agreement_identity
+        UNIQUE (tenant_id, company_id, agreement_id, movement_id),
     CONSTRAINT uq_syirkah_economic_movement_sequence
         UNIQUE (tenant_id, company_id, agreement_id, aggregate_sequence),
     CONSTRAINT fk_syirkah_economic_reversal_target
-        FOREIGN KEY (tenant_id, company_id, reversal_of_movement_id)
-        REFERENCES syirkah_economic_movement (tenant_id, company_id, movement_id)
+        FOREIGN KEY (tenant_id, company_id, agreement_id, reversal_of_movement_id)
+        REFERENCES syirkah_economic_movement (tenant_id, company_id, agreement_id, movement_id)
         DEFERRABLE INITIALLY IMMEDIATE,
     CONSTRAINT ck_syirkah_economic_reversal_reference
         CHECK ((movement_type = 'REVERSAL') = (reversal_of_movement_id IS NOT NULL))
