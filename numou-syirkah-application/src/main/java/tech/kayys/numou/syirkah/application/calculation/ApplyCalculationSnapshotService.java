@@ -60,29 +60,29 @@ public final class ApplyCalculationSnapshotService implements CalculationApplica
             }
 
             AgreementState agreement = Objects.requireNonNull(
-                            agreements.find(snapshot.tenantId(), snapshot.companyId(), snapshot.agreementId()),
-                            "agreement lookup result");
-                    if (!agreement.active()) throw new ApplicationRejectedException("agreement is not active");
-                    if (agreement.revision() != snapshot.agreementRevision())
-                        throw new ApplicationRejectedException("calculation references a stale agreement revision");
-                    requireEqual(agreement.shariaPolicyId(), snapshot.shariaPolicyId(), "agreement policy mismatch");
-                    requireEqual(agreement.shariaPolicyVersion(), snapshot.shariaPolicyVersion(), "agreement policy version mismatch");
-            
-                    ApprovalEvidence evidence = Objects.requireNonNull(
-                            approvals.find(command.tenantId(), command.companyId(), command.approval().approvalId()),
-                            "approval evidence lookup result");
-                    if (!evidence.authorizedReviewer())
-                        throw new ApplicationRejectedException("approval reviewer is not authorized");
-                    requireEqual(evidence.approvedBy(), command.approval().approvedBy(), "approval reviewer mismatch");
-                    requireEqual(evidence.calculationHash(), snapshot.contentHash(), "approval calculation hash mismatch");
-                    requireEqual(evidence.policyId(), snapshot.shariaPolicyId(), "approval policy mismatch");
-                    requireEqual(evidence.policyVersion(), snapshot.shariaPolicyVersion(), "approval policy version mismatch");
-                    requireEqual(evidence.state(), ApplyCalculationSnapshot.ApprovalState.APPROVED, "approval is not approved");
-                    if (evidence.approvedAt().isAfter(command.requestedAt()))
-                        throw new ApplicationRejectedException("approval is later than application request");
-                    if (evidence.withdrawnOrExpiredAt() != null
-                            && !evidence.withdrawnOrExpiredAt().isAfter(command.requestedAt()))
-                        throw new ApplicationRejectedException("approval was withdrawn or expired before application");
+                    agreements.find(snapshot.tenantId(), snapshot.companyId(), snapshot.agreementId()),
+                    "agreement lookup result");
+            if (!agreement.active()) throw new ApplicationRejectedException("agreement is not active");
+            if (agreement.revision() != snapshot.agreementRevision())
+                throw new ApplicationRejectedException("calculation references a stale agreement revision");
+            requireEqual(agreement.shariaPolicyId(), snapshot.shariaPolicyId(), "agreement policy mismatch");
+            requireEqual(agreement.shariaPolicyVersion(), snapshot.shariaPolicyVersion(), "agreement policy version mismatch");
+
+            ApprovalEvidence evidence = Objects.requireNonNull(
+                    approvals.find(command.tenantId(), command.companyId(), command.approval().approvalId()),
+                    "approval evidence lookup result");
+            if (!evidence.authorizedReviewer())
+                throw new ApplicationRejectedException("approval reviewer is not authorized");
+            requireEqual(evidence.approvedBy(), command.approval().approvedBy(), "approval reviewer mismatch");
+            requireEqual(evidence.calculationHash(), snapshot.contentHash(), "approval calculation hash mismatch");
+            requireEqual(evidence.policyId(), snapshot.shariaPolicyId(), "approval policy mismatch");
+            requireEqual(evidence.policyVersion(), snapshot.shariaPolicyVersion(), "approval policy version mismatch");
+            requireEqual(evidence.state(), ApplyCalculationSnapshot.ApprovalState.APPROVED, "approval is not approved");
+            if (evidence.approvedAt().isAfter(command.requestedAt()))
+                throw new ApplicationRejectedException("approval is later than application request");
+            if (evidence.withdrawnOrExpiredAt() != null
+                    && !evidence.withdrawnOrExpiredAt().isAfter(command.requestedAt()))
+                throw new ApplicationRejectedException("approval was withdrawn or expired before application");
 
             String applicationId = applicationIds.nextId();
             long sequence = work.appendPartnerMovements(
