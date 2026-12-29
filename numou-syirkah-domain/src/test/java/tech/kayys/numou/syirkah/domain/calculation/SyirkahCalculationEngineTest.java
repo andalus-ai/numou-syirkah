@@ -99,7 +99,7 @@ class SyirkahCalculationEngineTest {
             case NONE -> LossCause.NOT_APPLICABLE;
             case ORDINARY_BUSINESS -> LossCause.ORDINARY_BUSINESS;
             case FORCE_MAJEURE -> LossCause.FORCE_MAJEURE;
-            case DISPUTED -> LossCause.MISCONDUCT;
+            case NEGLIGENCE, MISCONDUCT, DISPUTED -> LossCause.MISCONDUCT;
         };
         LossClassification loss = cause == LossCause.NOT_APPLICABLE
                 ? LossClassification.notApplicable()
