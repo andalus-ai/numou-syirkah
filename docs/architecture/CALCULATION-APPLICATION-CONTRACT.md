@@ -186,3 +186,19 @@ Before switching consumers from the legacy bridge:
 - rehearse rollback without deleting source records or migrations.
 
 No destructive migration is included in this contract baseline.
+
+
+## 9. Executable application service status
+
+The repository now provides a framework-neutral `ApplyCalculationSnapshotService` behind `CalculationApplicationPort`. It:
+
+- compares tenant, company and actor assertions with trusted server-side execution context;
+- validates the immutable snapshot hash before entering the transaction;
+- checks the idempotency record first inside the transaction, returning the prior application for an identical fingerprint and a conflict for key reuse with a different fingerprint;
+- revalidates active agreement revision and policy version, plus authoritative approval state, reviewer authorization, snapshot hash and policy binding inside the transaction;
+- appends the exact snapshot allocation lines without recalculation;
+- writes the application record and idempotency record and enqueues the application event through the same transaction work contract.
+
+The transaction adapter is responsible for making all `Work` operations atomic and durable, enforcing a tenant/company-scoped uniqueness constraint for idempotency, serializing concurrent requests and writing the outbox row in the same commit as partner movements. The current implementation has no database adapter and must not be described as production-ready. The agreement and approval ports must participate in the transaction context supplied by the adapter (or provide equivalent locking/version checks) so their validation cannot race with the writes.
+
+The current unit tests exercise successful application, exact allocation preservation, replay, conflicting key reuse, stale agreement revision and actor-context mismatch. Durable rollback, concurrent duplicate requests, party-membership verification against an immutable agreement revision, PostgreSQL constraints/RLS and outbox dispatch remain required integration work.
