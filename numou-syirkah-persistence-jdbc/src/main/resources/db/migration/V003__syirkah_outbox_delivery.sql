@@ -3,6 +3,7 @@ ALTER TABLE syirkah_outbox
     ADD COLUMN delivery_state varchar(16) NOT NULL DEFAULT 'PENDING'
         CHECK (delivery_state IN ('PENDING', 'IN_FLIGHT', 'PUBLISHED', 'DEAD')),
     ADD COLUMN next_attempt_at timestamptz NOT NULL DEFAULT now(),
+    ADD COLUMN attempts_in_cycle integer NOT NULL DEFAULT 0 CHECK (attempts_in_cycle >= 0),
     ADD COLUMN claimed_by varchar(128),
     ADD COLUMN lease_token uuid,
     ADD COLUMN lease_until timestamptz,
@@ -38,6 +39,25 @@ CREATE TABLE syirkah_inbox (
 
 ALTER TABLE syirkah_inbox ENABLE ROW LEVEL SECURITY;
 CREATE POLICY syirkah_inbox_tenant_scope ON syirkah_inbox
+    USING (tenant_id = current_setting('app.tenant_id', true)
+       AND company_id = current_setting('app.company_id', true))
+    WITH CHECK (tenant_id = current_setting('app.tenant_id', true)
+            AND company_id = current_setting('app.company_id', true));
+
+CREATE TABLE syirkah_outbox_replay (
+    replay_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id varchar(128) NOT NULL,
+    company_id varchar(128) NOT NULL,
+    event_id varchar(128) NOT NULL REFERENCES syirkah_outbox(event_id),
+    replayed_by varchar(128) NOT NULL,
+    reason varchar(2000) NOT NULL,
+    previous_error text,
+    replayed_at timestamptz NOT NULL,
+    CONSTRAINT ck_syirkah_outbox_replay_reason CHECK (length(trim(reason)) > 0)
+);
+
+ALTER TABLE syirkah_outbox_replay ENABLE ROW LEVEL SECURITY;
+CREATE POLICY syirkah_outbox_replay_tenant_scope ON syirkah_outbox_replay
     USING (tenant_id = current_setting('app.tenant_id', true)
        AND company_id = current_setting('app.company_id', true))
     WITH CHECK (tenant_id = current_setting('app.tenant_id', true)
