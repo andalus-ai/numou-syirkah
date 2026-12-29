@@ -1,67 +1,113 @@
 # PostgreSQL Persistence Baseline
 
-**Status:** Initial schema and JDBC transaction adapter implemented; PostgreSQL integration tests and production wiring remain pending.
+**Status:** Initial schema, JDBC transaction adapter and PostgreSQL Testcontainers
+integration coverage are implemented. Production composition and outbox delivery
+remain outstanding.
 
 ## Scope
 
-This migration persists immutable application provenance, partner movements, tenant/company-scoped idempotency and transactional outbox records. It does not own general-ledger journals, payment execution, agreement authoring or approval workflow records.
+This migration persists immutable application provenance, partner movements,
+tenant/company-scoped idempotency and transactional outbox records. It does not
+own general-ledger journals, payment execution, agreement authoring or approval
+workflow records.
 
 ## Migration
 
-Path: numou-syirkah-persistence-jdbc/src/main/resources/db/migration/V001__syirkah_application.sql
+- \`V001__syirkah_application.sql\`: application, partner movement, idempotency
+  and outbox tables with tenant/company RLS policies.
+- \`V002__syirkah_agreement_sequence.sql\`: concurrency-safe agreement sequence
+  row and deferred movement-to-application foreign key.
 
 Important constraints:
-- Application identity is unique by tenant, company, agreement, calculation and hash.
+- Application identity is unique by tenant, company, agreement, calculation
+  and hash.
 - Agreement aggregate sequence is unique within tenant/company/agreement.
 - A party receives at most one movement per application.
-- Idempotency keys are unique within tenant/company and retain the semantic request fingerprint.
+- Idempotency keys are unique within tenant/company and retain the semantic
+  request fingerprint.
 - Outbox aggregate sequence is unique for ordered, deduplicated dispatch.
-- Tenant/company identifiers remain opaque strings to avoid coupling to one identity representation.
+- Tenant/company identifiers remain opaque strings.
 
-## Transaction contract
+## Transaction and concurrency contract
 
-The JDBC adapter must perform these operations on one connection and one database transaction:
-1. Set transaction-local app.tenant_id and app.company_id before accessing RLS-protected tables.
-2. Read the tenant/company-scoped idempotency record before writes; the primary-key insert is the final concurrency arbiter when concurrent requests race.
-3. Validate agreement revision, period applicability and party membership against the immutable agreement revision, using a lock or version predicate that prevents a check/write race.
-4. Validate approval state, reviewer authority, exact calculation hash and policy version under the same transaction or an equivalent immutable/versioned evidence contract.
-5. Append partner movements, application record, idempotency record and outbox event.
-6. Commit once; on any exception, roll back every write.
+The JDBC adapter performs these operations on one connection and one database
+transaction:
 
-The application service resolves agreement and approval evidence through the transaction-bound Work interface. JDBC reader implementations must use the same connection supplied by the adapter.
+1. Set transaction-local \`app.tenant_id\` and \`app.company_id\` before
+   accessing RLS-protected tables.
+2. Acquire a PostgreSQL transaction-scoped advisory lock for the canonical
+   tenant/company/idempotency-key tuple.
+3. Read the idempotency record after acquiring the lock. A concurrent request
+   with the same key waits for the first transaction, then observes its
+   committed result and returns either the original application or a
+   fingerprint conflict.
+4. Validate agreement revision, policy and participant membership using
+   transaction-bound evidence readers.
+5. Validate approval state, reviewer authority, exact calculation hash and
+   policy version under the same transaction.
+6. Append partner movements, application record, idempotency record and outbox
+   event.
+7. Commit once; on any exception, roll back every write.
+
+Advisory-lock hash collisions only serialize unrelated requests; they do not
+weaken correctness. The unique idempotency primary key remains the final
+database integrity constraint.
 
 ## RLS operational requirements
 
 RLS is defense in depth, not a replacement for application authorization:
-- The runtime database role must not own protected tables and must not have BYPASSRLS.
-- Use transaction-local set_config('app.tenant_id', ..., true) and set_config('app.company_id', ..., true).
+
+- The runtime database role must not own protected tables and must not have
+  \`BYPASSRLS\`.
+- Use transaction-local \`set_config('app.tenant_id', ..., true)\` and
+  \`set_config('app.company_id', ..., true)\`.
 - Never use session-scoped tenant settings with pooled connections.
 - Migrations run under a separate owner role.
-- Integration tests must prove cross-tenant and cross-company reads/writes are denied.
+- Integration tests force RLS on application and evidence tables to exercise
+  tenant/company visibility even when the test connection owns the tables.
 
-## Required integration tests
+## Integration test coverage
 
-- Migration applies to a clean PostgreSQL database.
-- Rollback removes application, movements, idempotency and outbox together.
-- Concurrent identical requests produce one application.
-- Same key with a different fingerprint returns conflict.
-- Duplicate application identity is rejected.
-- Tenants cannot observe or mutate each other's rows.
-- Invalid party/revision or revoked approval produces no side effects.
-- Outbox retry does not duplicate the logical event.
-- Movement amounts preserve exact snapshot decimal scale.
+The PostgreSQL Testcontainers suite applies both migrations to a clean
+PostgreSQL 16 database and verifies:
 
-No production-readiness claim is made until the JDBC adapter and these PostgreSQL tests pass.
+- Concurrent identical requests produce exactly one application, one set of
+  partner movements, one idempotency record and one outbox event; the other
+  caller receives the canonical replay.
+- Reusing a key with a different request fingerprint returns conflict without
+  additional writes.
+- Rollback removes movement and sequence writes together.
+- RLS hides agreement and application rows from another tenant/company scope.
+
+The tests run as part of the Maven verification workflow on GitHub-hosted
+Ubuntu runners with Docker available.
 
 ## Canonical agreement and approval integration
 
-The application service invokes `findAgreementForUpdate` and `findApprovalForUpdate` through the transaction-bound `Work` interface. The JDBC module exposes `JdbcTransactionPort.AgreementReader` and `JdbcTransactionPort.ApprovalReader` as integration seams for the canonical agreement and approval owners.
+The application service invokes agreement and approval reads through the
+transaction-bound \`Work\` interface. The JDBC module exposes
+\`JdbcTransactionPort.TransactionalEvidenceReader\` as the integration seam
+for the canonical agreement and approval owners.
 
-The reader receives the active JDBC connection plus trusted tenant/company scope. Implementations must:
-- query only within that tenant/company;
-- lock the applicable agreement revision and approval evidence (or use immutable versioned rows with equivalent concurrency guarantees);
-- return the exact party membership for the referenced agreement revision;
-- reject missing, revoked, superseded or unauthorized evidence;
-- never open another connection or read through a non-transactional service client.
+Readers receive the active JDBC connection plus trusted tenant/company scope.
+They must query only within that scope, lock the applicable agreement revision
+and approval evidence (or use immutable versioned rows with equivalent
+concurrency guarantees), return the exact participant Party set, and never
+open another connection or perform an unscoped fallback read.
 
-No agreement or approval schema is invented in this module. Concrete readers are supplied by the composition layer once the canonical owning modules expose stable persistence contracts. Until those readers and PostgreSQL integration tests are in place, the JDBC transaction port is not a complete deployable application adapter.
+No agreement or approval schema is invented in this module. Concrete readers
+are supplied by the composition layer once the canonical owning modules expose
+stable persistence contracts.
+
+## Remaining production gates
+
+- Wire the transaction-bound evidence reader to canonical agreement and
+  approval persistence contracts.
+- Use a least-privilege runtime database role that is not table owner and does
+  not have \`BYPASSRLS\`; migrations use a separate owner role.
+- Add an outbox dispatcher with retry/backoff, lease/claim semantics,
+  dead-letter handling and consumer deduplication.
+- Add operational metrics, tracing and replay procedures.
+
+The adapter does not create Finance journals or execute payments. Finance
+posting/payment requests remain separate public application contracts.

@@ -47,6 +47,7 @@ public final class ApplyCalculationSnapshotService implements CalculationApplica
         String fingerprint = requestFingerprint(command);
         return transactions.inTransaction(work -> {
             work.setTenantScope(context.tenantId(), context.companyId());
+            work.lockIdempotencyKey(context.tenantId(), context.companyId(), command.idempotencyKey());
             IdempotencyRecord existing = work.findIdempotency(
                     context.tenantId(), context.companyId(), command.idempotencyKey());
             if (existing != null) {
@@ -182,6 +183,8 @@ public final class ApplyCalculationSnapshotService implements CalculationApplica
     /** Every method executes on the transaction-bound connection and tenant scope. */
     public interface Work {
         void setTenantScope(String tenantId, String companyId);
+        /** Serialize a tenant/company/idempotency key until this transaction completes. */
+        void lockIdempotencyKey(String tenantId, String companyId, String key);
         IdempotencyRecord findIdempotency(String tenantId, String companyId, String key);
         AgreementState findAgreementForUpdate(String agreementId);
         ApprovalEvidence findApprovalForUpdate(String approvalId);
