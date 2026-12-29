@@ -302,7 +302,7 @@ class JdbcTransactionPortIntegrationTest {
     }
 
     private static void execute(String sql) throws SQLException {
-        try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
+        try (Connection connection = adminDataSource.getConnection(); Statement statement = connection.createStatement()) {
             statement.execute(sql);
         }
     }
