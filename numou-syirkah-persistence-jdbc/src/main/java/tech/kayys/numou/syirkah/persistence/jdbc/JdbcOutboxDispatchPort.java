@@ -43,8 +43,8 @@ public final class JdbcOutboxDispatchPort implements OutboxDispatchPort {
                           AND earlier.delivery_state <> 'PUBLISHED'
                       )
                     ORDER BY occurred_at, event_id
-                    FOR UPDATE SKIP LOCKED
                     LIMIT ?
+                    FOR UPDATE SKIP LOCKED
                 )
                 UPDATE syirkah_outbox event
                 SET delivery_state = 'IN_FLIGHT',
