@@ -9,7 +9,7 @@ import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
-import java.sql.SQLException;
+import java.sql.SQLException;\nimport java.nio.ByteBuffer;\nimport java.nio.charset.StandardCharsets;\nimport java.security.MessageDigest;\nimport java.security.NoSuchAlgorithmException;\nimport java.util.HexFormat;
 import java.sql.Timestamp;
 import java.util.Objects;
 
@@ -102,6 +102,15 @@ public final class JdbcCalculationMaterializationStore implements CalculationMat
                 + ":approval:" + approval.approvalId();
         String expectedEvidence = "syirkah-calculation://" + calculation.calculationId()
                 + "/" + calculation.contentHash();
+        String expectedFingerprint = digest("append-calculation:v1", calculation.tenantId(),
+                calculation.companyId(), calculation.calculationId(), calculation.contentHash(),
+                approval.approvalId(), Long.toString(command.expectedLastSequence()));
+        String expectedEventId = "syirkah-ledger-event-"
+                + digest("event", calculation.contentHash(), approval.approvalId());
+        if (!command.requestFingerprint().equals(expectedFingerprint)
+                || !command.eventId().equals(expectedEventId)) {
+            throw new MaterializationEvidenceException("append idempotency metadata is not bound to this approval and calculation");
+        }
         for (int i = 0; i < calculation.allocations().size(); i++) {
             var allocation = calculation.allocations().get(i);
             var movement = command.movements().get(i);
@@ -117,6 +126,9 @@ public final class JdbcCalculationMaterializationStore implements CalculationMat
                     || movement.currencyScale() != calculation.currencyScale()
                     || !movement.sourceReference().equals(expectedSource)
                     || !movement.evidenceReference().equals(expectedEvidence)
+                    || !movement.movementId().equals("syirkah-movement-" + digest(
+                            "movement", calculation.contentHash(), approval.approvalId(),
+                            expectedType.name(), allocation.partyId()))
                     || !movement.occurredAt().equals(application.requestedAt())) {
                 throw new MaterializationEvidenceException(
                         "economic movement does not exactly match its immutable calculation allocation");
@@ -163,6 +175,20 @@ public final class JdbcCalculationMaterializationStore implements CalculationMat
             try (ResultSet rows = statement.executeQuery()) {
                 if (rows.next()) throw new MaterializationEvidenceException("calculation approval has been revoked");
             }
+        }
+    }
+
+    private static String digest(String... fields) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            for (String field : fields) {
+                byte[] bytes = field.getBytes(StandardCharsets.UTF_8);
+                digest.update(ByteBuffer.allocate(Integer.BYTES).putInt(bytes.length).array());
+                digest.update(bytes);
+            }
+            return HexFormat.of().formatHex(digest.digest());
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 is unavailable", impossible);
         }
     }
 
