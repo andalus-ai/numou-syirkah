@@ -156,7 +156,7 @@ class JdbcCalculationMaterializationStoreIntegrationTest {
         Fixture fixture = fixture();
         approvals.record(fixture.evidence());
         PartnerEconomicMovement altered = new PartnerEconomicMovement(
-                "movement-altered", TENANT, COMPANY, AGREEMENT, 3, "partner-1",
+                "syirkah-movement-" + digest("movement", fixture.calculation().contentHash(), "approval-1", "PROFIT_ENTITLEMENT", "partner-1"), TENANT, COMPANY, AGREEMENT, 3, "partner-1",
                 PartnerEconomicMovement.MovementType.PROFIT_ENTITLEMENT, null,
                 new BigDecimal("99.00"), "IDR", 2,
                 "calculation:calculation-1:approval:approval-1", fixture.calculation().contentHash(),
@@ -164,7 +164,7 @@ class JdbcCalculationMaterializationStoreIntegrationTest {
                 1, REQUESTED_AT);
         PartnerEconomicLedgerStore.AppendCommand alteredCommand = new PartnerEconomicLedgerStore.AppendCommand(
                 TENANT, COMPANY, AGREEMENT, "IDR", 2, 0, "apply-calculation-1",
-                sha("altered-fingerprint"), "event-altered", REQUESTED_AT,
+                fixture.appendCommand().requestFingerprint(), fixture.appendCommand().eventId(), REQUESTED_AT,
                 "correlation-1", "causation-1", List.of(altered));
 
         assertThrows(JdbcCalculationMaterializationStore.MaterializationEvidenceException.class,
@@ -204,7 +204,7 @@ class JdbcCalculationMaterializationStoreIntegrationTest {
                 TENANT, COMPANY, "actor-1", calculation, approval,
                 "apply-calculation-1", REQUESTED_AT, "correlation-1", "causation-1");
         PartnerEconomicMovement movement = new PartnerEconomicMovement(
-                "movement-1", TENANT, COMPANY, AGREEMENT, 3, "partner-1",
+                "syirkah-movement-" + digest("movement", calculation.contentHash(), approval.approvalId(), "PROFIT_ENTITLEMENT", "partner-1"), TENANT, COMPANY, AGREEMENT, 3, "partner-1",
                 PartnerEconomicMovement.MovementType.PROFIT_ENTITLEMENT, null,
                 new BigDecimal("100.00"), "IDR", 2,
                 "calculation:calculation-1:approval:approval-1", calculation.contentHash(),
@@ -212,7 +212,7 @@ class JdbcCalculationMaterializationStoreIntegrationTest {
                 1, REQUESTED_AT);
         PartnerEconomicLedgerStore.AppendCommand command = new PartnerEconomicLedgerStore.AppendCommand(
                 TENANT, COMPANY, AGREEMENT, "IDR", 2, 0, "apply-calculation-1",
-                sha("materialize-fingerprint"), "event-calculation-1", REQUESTED_AT,
+                digest("append-calculation:v1", TENANT, COMPANY, calculation.calculationId(), calculation.contentHash(), approval.approvalId(), "0"),\n                "syirkah-ledger-event-" + digest("event", calculation.contentHash(), approval.approvalId()), REQUESTED_AT,
                 "correlation-1", "causation-1", List.of(movement));
         return new Fixture(calculation, approval, application, command);
     }
@@ -230,10 +230,15 @@ class JdbcCalculationMaterializationStoreIntegrationTest {
         }
     }
 
-    private static String sha(String value) {
+    private static String digest(String... fields) {
         try {
-            return java.util.HexFormat.of().formatHex(
-                    java.security.MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));
+            var digest = java.security.MessageDigest.getInstance("SHA-256");
+            for (String field : fields) {
+                byte[] bytes = field.getBytes(StandardCharsets.UTF_8);
+                digest.update(java.nio.ByteBuffer.allocate(Integer.BYTES).putInt(bytes.length).array());
+                digest.update(bytes);
+            }
+            return java.util.HexFormat.of().formatHex(digest.digest());
         } catch (java.security.NoSuchAlgorithmException impossible) {
             throw new IllegalStateException(impossible);
         }
