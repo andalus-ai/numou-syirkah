@@ -130,12 +130,12 @@ public final class JdbcPartnerEconomicLedgerStore implements PartnerEconomicLedg
 
     private static void allocateSequence(Connection connection, AppendCommand command) throws SQLException {
         String sql = """
-                INSERT INTO syirkah_agreement_sequence
+                INSERT INTO syirkah_economic_ledger_sequence
                     (tenant_id, company_id, agreement_id, last_sequence)
                 VALUES (?, ?, ?, ?)
                 ON CONFLICT (tenant_id, company_id, agreement_id)
                 DO UPDATE SET last_sequence = EXCLUDED.last_sequence
-                WHERE syirkah_agreement_sequence.last_sequence = ?
+                WHERE syirkah_economic_ledger_sequence.last_sequence = ?
                 RETURNING last_sequence
                 """;
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
