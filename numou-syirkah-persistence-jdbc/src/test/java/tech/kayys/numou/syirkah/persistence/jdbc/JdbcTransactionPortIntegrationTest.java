@@ -61,7 +61,7 @@ class JdbcTransactionPortIntegrationTest {
         executeMigration("db/migration/V002__syirkah_agreement_sequence.sql");
         executeMigration("db/migration/V003__syirkah_outbox_delivery.sql");
         for (String table : List.of("syirkah_application", "syirkah_partner_movement",
-                "syirkah_idempotency", "syirkah_outbox", "syirkah_agreement_sequence", "syirkah_inbox")) {
+                "syirkah_idempotency", "syirkah_outbox", "syirkah_agreement_sequence", "syirkah_inbox", "syirkah_outbox_replay")) {
             execute("ALTER TABLE " + table + " FORCE ROW LEVEL SECURITY");
         }
         execute("""
@@ -228,7 +228,6 @@ class JdbcTransactionPortIntegrationTest {
     void failedDeliveryRetriesThenMovesToDeadLetter() {
         service().apply(command(snapshot(), "outbox-retry"));
         var dispatcher = new JdbcOutboxDispatchPort(dataSource);
-        Instant now = Instant.now();
         var first = dispatcher.claim(new OutboxDispatchPort.ClaimRequest(
                 TENANT, COMPANY, "worker-a", 1, Duration.ofMinutes(1))).getFirst();
         assertEquals(1, first.attempt());
@@ -245,6 +244,16 @@ class JdbcTransactionPortIntegrationTest {
         assertTrue(dispatcher.claim(new OutboxDispatchPort.ClaimRequest(
                 TENANT, COMPANY, "worker-a", 1, Duration.ofMinutes(1))).isEmpty());
         assertEquals(1, countWhere("syirkah_outbox", "delivery_state = 'DEAD'"));
+        assertTrue(dispatcher.replayDeadLetter(TENANT, COMPANY, second.eventId(),
+                "operator-it", "broker credentials rotated", Instant.EPOCH));
+        assertFalse(dispatcher.replayDeadLetter(TENANT, COMPANY, second.eventId(),
+                "operator-it", "duplicate replay request", Instant.EPOCH));
+        assertEquals(1, count("syirkah_outbox_replay"));
+        var replayed = dispatcher.claim(new OutboxDispatchPort.ClaimRequest(
+                TENANT, COMPANY, "worker-a", 1, Duration.ofMinutes(1))).getFirst();
+        assertEquals(1, replayed.attempt());
+        assertTrue(dispatcher.markPublished(TENANT, COMPANY, replayed.eventId(),
+                replayed.leaseToken(), Instant.now()));
     }
 
     @Test
@@ -443,6 +452,7 @@ class JdbcTransactionPortIntegrationTest {
             setScope(connection, TENANT, COMPANY);
             try (Statement statement = connection.createStatement()) {
                 statement.executeUpdate("DELETE FROM syirkah_inbox");
+                statement.executeUpdate("DELETE FROM syirkah_outbox_replay");
                 statement.executeUpdate("DELETE FROM test_inbox_effect");
                 statement.executeUpdate("DELETE FROM syirkah_outbox");
                 statement.executeUpdate("DELETE FROM syirkah_idempotency");
