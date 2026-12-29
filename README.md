@@ -74,3 +74,14 @@ Migration `V003__syirkah_outbox_delivery.sql` adds retry scheduling, delivery
 states, lease metadata, dead-letter state and the tenant-scoped inbox. A dead
 event blocks later events for the same aggregate sequence until an operator
 resolves/replays it; this preserves per-aggregate ordering.
+
+
+## Outbox worker runtime
+
+The application module includes a JDK-only `OutboxWorker` lifecycle for
+fixed-delay polling, graceful shutdown, non-overlapping cycles and a health
+snapshot. `OutboxWorkerObserver` provides a broker/framework-neutral seam for
+metrics and tracing adapters. The deployment layer supplies the broker
+publisher, tenant/company-scoped configuration and telemetry implementation.
+See [Outbox Worker Runtime and Operations](docs/architecture/OUTBOX-WORKER-RUNTIME.md)
+for configuration, alerting and low-cardinality metric guidance.
