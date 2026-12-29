@@ -11,6 +11,8 @@ import tech.kayys.numou.syirkah.application.calculation.ApplyCalculationSnapshot
 import tech.kayys.numou.syirkah.application.calculation.ApplyCalculationSnapshotService;
 import tech.kayys.numou.syirkah.application.calculation.CalculationApplicationPort;
 import tech.kayys.numou.syirkah.domain.calculation.CalculationSnapshot;
+import tech.kayys.numou.syirkah.application.outbox.OutboxDispatchPort;
+import java.time.Duration;
 
 import javax.sql.DataSource;
 import java.io.IOException;
@@ -57,8 +59,9 @@ class JdbcTransactionPortIntegrationTest {
 
         executeMigration("db/migration/V001__syirkah_application.sql");
         executeMigration("db/migration/V002__syirkah_agreement_sequence.sql");
+        executeMigration("db/migration/V003__syirkah_outbox_delivery.sql");
         for (String table : List.of("syirkah_application", "syirkah_partner_movement",
-                "syirkah_idempotency", "syirkah_outbox", "syirkah_agreement_sequence")) {
+                "syirkah_idempotency", "syirkah_outbox", "syirkah_agreement_sequence", "syirkah_inbox", "syirkah_outbox_replay")) {
             execute("ALTER TABLE " + table + " FORCE ROW LEVEL SECURITY");
         }
         execute("""
@@ -93,10 +96,17 @@ class JdbcTransactionPortIntegrationTest {
                     withdrawn_or_expired_at timestamptz,
                     PRIMARY KEY (tenant_id, company_id, approval_id)
                 );
+                CREATE TABLE test_inbox_effect (
+                    tenant_id varchar(128) NOT NULL,
+                    company_id varchar(128) NOT NULL,
+                    event_id varchar(128) NOT NULL,
+                    PRIMARY KEY (tenant_id, company_id, event_id)
+                );
                 """);
         forceTenantRls("test_syirkah_agreement");
         forceTenantRls("test_syirkah_agreement_party");
         forceTenantRls("test_syirkah_approval");
+        forceTenantRls("test_inbox_effect");
 
         // Exercise RLS as a real application role: PostgreSQL superusers bypass RLS,
         // even when FORCE ROW LEVEL SECURITY is enabled on the tables.
@@ -188,6 +198,82 @@ class JdbcTransactionPortIntegrationTest {
             }
             connection.rollback();
         }
+    }
+
+
+    @Test
+    void competingWorkersDoNotDoubleClaimAndExpiredLeaseFencesOldWorker() throws InterruptedException {
+        service().apply(command(snapshot(), "outbox-claim"));
+        var dispatcher = new JdbcOutboxDispatchPort(dataSource);
+        var first = dispatcher.claim(new OutboxDispatchPort.ClaimRequest(
+                TENANT, COMPANY, "worker-a", 10, Duration.ofSeconds(1)));
+        assertEquals(1, first.size());
+
+        var competing = dispatcher.claim(new OutboxDispatchPort.ClaimRequest(
+                TENANT, COMPANY, "worker-b", 10, Duration.ofSeconds(1)));
+        assertTrue(competing.isEmpty());
+
+        Thread.sleep(1100);
+        var reclaimed = dispatcher.claim(new OutboxDispatchPort.ClaimRequest(
+                TENANT, COMPANY, "worker-b", 10, Duration.ofSeconds(1)));
+        assertEquals(1, reclaimed.size());
+        assertNotEquals(first.getFirst().leaseToken(), reclaimed.getFirst().leaseToken());
+        assertFalse(dispatcher.markPublished(TENANT, COMPANY, first.getFirst().eventId(),
+                first.getFirst().leaseToken(), Instant.now()));
+        assertTrue(dispatcher.markPublished(TENANT, COMPANY, reclaimed.getFirst().eventId(),
+                reclaimed.getFirst().leaseToken(), Instant.now()));
+    }
+
+    @Test
+    void failedDeliveryRetriesThenMovesToDeadLetter() {
+        service().apply(command(snapshot(), "outbox-retry"));
+        var dispatcher = new JdbcOutboxDispatchPort(dataSource);
+        var first = dispatcher.claim(new OutboxDispatchPort.ClaimRequest(
+                TENANT, COMPANY, "worker-a", 1, Duration.ofMinutes(1))).getFirst();
+        assertEquals(1, first.attempt());
+        assertEquals(OutboxDispatchPort.FailureDisposition.RETRY_SCHEDULED,
+                dispatcher.markFailed(TENANT, COMPANY, first.eventId(), first.leaseToken(),
+                        "temporary broker outage", Instant.now().minusSeconds(1), 2));
+
+        var second = dispatcher.claim(new OutboxDispatchPort.ClaimRequest(
+                TENANT, COMPANY, "worker-a", 1, Duration.ofMinutes(1))).getFirst();
+        assertEquals(2, second.attempt());
+        assertEquals(OutboxDispatchPort.FailureDisposition.DEAD_LETTERED,
+                dispatcher.markFailed(TENANT, COMPANY, second.eventId(), second.leaseToken(),
+                        "permanent broker failure", Instant.now(), 2));
+        assertTrue(dispatcher.claim(new OutboxDispatchPort.ClaimRequest(
+                TENANT, COMPANY, "worker-a", 1, Duration.ofMinutes(1))).isEmpty());
+        assertEquals(1, countWhere("syirkah_outbox", "delivery_state = 'DEAD'"));
+        assertTrue(dispatcher.replayDeadLetter(TENANT, COMPANY, second.eventId(),
+                "operator-it", "broker credentials rotated", Instant.EPOCH));
+        assertFalse(dispatcher.replayDeadLetter(TENANT, COMPANY, second.eventId(),
+                "operator-it", "duplicate replay request", Instant.EPOCH));
+        assertEquals(1, count("syirkah_outbox_replay"));
+        var replayed = dispatcher.claim(new OutboxDispatchPort.ClaimRequest(
+                TENANT, COMPANY, "worker-a", 1, Duration.ofMinutes(1))).getFirst();
+        assertEquals(1, replayed.attempt());
+        assertTrue(dispatcher.markPublished(TENANT, COMPANY, replayed.eventId(),
+                replayed.leaseToken(), Instant.now()));
+    }
+
+    @Test
+    void inboxDeduplicatesAndRollsBackDeduplicationWhenHandlerFails() {
+        var inbox = new JdbcInboxPort(dataSource);
+        assertThrows(IllegalStateException.class, () ->
+                inbox.processOnce(TENANT, COMPANY, "test-consumer", "event-inbox",
+                        connection -> { throw new IllegalStateException("handler failed"); }));
+        assertTrue(inbox.processOnce(TENANT, COMPANY, "test-consumer", "event-inbox", connection -> {
+            try (PreparedStatement statement = connection.prepareStatement(
+                    "INSERT INTO test_inbox_effect (tenant_id, company_id, event_id) VALUES (?, ?, ?)")) {
+                statement.setString(1, TENANT);
+                statement.setString(2, COMPANY);
+                statement.setString(3, "event-inbox");
+                statement.executeUpdate();
+            }
+        }));
+        assertFalse(inbox.processOnce(TENANT, COMPANY, "test-consumer", "event-inbox", connection -> fail("duplicate must not invoke handler")));
+        assertEquals(1, count("syirkah_inbox"));
+        assertEquals(1, count("test_inbox_effect"));
     }
 
     private static CalculationApplicationPort.ApplyCalculationResult applyAfterBarrier(
@@ -365,6 +451,9 @@ class JdbcTransactionPortIntegrationTest {
             connection.setAutoCommit(false);
             setScope(connection, TENANT, COMPANY);
             try (Statement statement = connection.createStatement()) {
+                statement.executeUpdate("DELETE FROM syirkah_inbox");
+                statement.executeUpdate("DELETE FROM syirkah_outbox_replay");
+                statement.executeUpdate("DELETE FROM test_inbox_effect");
                 statement.executeUpdate("DELETE FROM syirkah_outbox");
                 statement.executeUpdate("DELETE FROM syirkah_idempotency");
                 statement.executeUpdate("DELETE FROM syirkah_partner_movement");
@@ -374,6 +463,22 @@ class JdbcTransactionPortIntegrationTest {
             connection.commit();
         } catch (SQLException failure) {
             throw new IllegalStateException("Unable to clear integration fixture", failure);
+        }
+    }
+
+    private static long countWhere(String table, String predicate) {
+        try (Connection connection = dataSource.getConnection()) {
+            connection.setAutoCommit(false);
+            setScope(connection, TENANT, COMPANY);
+            try (Statement statement = connection.createStatement();
+                 ResultSet rows = statement.executeQuery("SELECT count(*) FROM " + table + " WHERE " + predicate)) {
+                rows.next();
+                long count = rows.getLong(1);
+                connection.commit();
+                return count;
+            }
+        } catch (SQLException failure) {
+            throw new IllegalStateException("Unable to count " + table, failure);
         }
     }
 

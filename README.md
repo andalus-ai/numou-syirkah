@@ -52,3 +52,25 @@ Syirkah does not own:
 4. Read [Finance Source Migration Inventory](docs/architecture/FINANCE-SOURCE-MIGRATION-INVENTORY.md).
 5. Read [JDBC Transaction Adapter](docs/architecture/JDBC-TRANSACTION-ADAPTER.md) and [PostgreSQL Persistence Baseline](docs/architecture/POSTGRESQL-PERSISTENCE-BASELINE.md).
 6. Do not copy the two Finance source implementations unchanged or delete their source modules before migration acceptance.
+
+
+## Durable event delivery
+
+The JDBC persistence adapter includes a broker-neutral outbox dispatcher and
+consumer inbox. Calculation application writes the event to the outbox in the
+same transaction as the application and partner movements. Workers claim
+tenant/company-scoped batches using PostgreSQL `FOR UPDATE SKIP LOCKED`,
+lease tokens and aggregate-sequence ordering. Expired leases can be reclaimed;
+stale workers cannot acknowledge a reclaimed lease.
+
+The dispatcher publishes through an application-owned publisher port and then
+acknowledges delivery. This is **at-least-once** delivery: a process crash after
+broker acknowledgement but before database acknowledgement can cause a
+republish. Consumers should use `JdbcInboxPort.processOnce` and execute their
+durable effects on the supplied connection so inbox deduplication and those
+effects commit atomically.
+
+Migration `V003__syirkah_outbox_delivery.sql` adds retry scheduling, delivery
+states, lease metadata, dead-letter state and the tenant-scoped inbox. A dead
+event blocks later events for the same aggregate sequence until an operator
+resolves/replays it; this preserves per-aggregate ordering.
