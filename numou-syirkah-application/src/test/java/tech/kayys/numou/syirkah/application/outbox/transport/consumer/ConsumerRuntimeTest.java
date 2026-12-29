@@ -32,7 +32,7 @@ class ConsumerRuntimeTest {
                 Duration.ofMillis(10), Duration.ofSeconds(1), Duration.ofSeconds(1));
     }
 
-    private static final class Delivery implements ConsumerEventSource.EventDelivery {
+    private static class Delivery implements ConsumerEventSource.EventDelivery {
         final ReceivedEvent event;
         boolean acked;
         boolean retried;
