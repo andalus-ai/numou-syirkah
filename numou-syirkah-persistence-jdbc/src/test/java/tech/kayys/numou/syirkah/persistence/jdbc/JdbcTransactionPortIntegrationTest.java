@@ -43,6 +43,7 @@ class JdbcTransactionPortIntegrationTest {
     private static final PostgreSQLContainer<?> POSTGRES =
             new PostgreSQLContainer<>("postgres:16-alpine");
 
+    private static DataSource adminDataSource;
     private static DataSource dataSource;
     private JdbcTransactionPort transactions;
 
@@ -52,7 +53,7 @@ class JdbcTransactionPortIntegrationTest {
         source.setURL(POSTGRES.getJdbcUrl());
         source.setUser(POSTGRES.getUsername());
         source.setPassword(POSTGRES.getPassword());
-        dataSource = source;
+        adminDataSource = source;
 
         executeMigration("db/migration/V001__syirkah_application.sql");
         executeMigration("db/migration/V002__syirkah_agreement_sequence.sql");
@@ -96,6 +97,17 @@ class JdbcTransactionPortIntegrationTest {
         forceTenantRls("test_syirkah_agreement");
         forceTenantRls("test_syirkah_agreement_party");
         forceTenantRls("test_syirkah_approval");
+
+        // Exercise RLS as a real application role: PostgreSQL superusers bypass RLS,
+        // even when FORCE ROW LEVEL SECURITY is enabled on the tables.
+        execute("CREATE ROLE syirkah_app LOGIN PASSWORD 'syirkah_app' NOSUPERUSER NOBYPASSRLS");
+        execute("GRANT USAGE ON SCHEMA public TO syirkah_app");
+        execute("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO syirkah_app");
+        PGSimpleDataSource applicationSource = new PGSimpleDataSource();
+        applicationSource.setURL(POSTGRES.getJdbcUrl());
+        applicationSource.setUser("syirkah_app");
+        applicationSource.setPassword("syirkah_app");
+        dataSource = applicationSource;
         seedEvidence();
     }
 
