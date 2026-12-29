@@ -53,6 +53,7 @@ class ApplyCalculationSnapshotServiceTest {
         assertEquals(1, fixture.work.applicationRecords);
         assertEquals(1, fixture.work.outboxEvents);
         assertEquals(1, fixture.work.idempotencyRecords);
+        assertEquals(1, fixture.work.idempotencyLocks);
     }
 
     @Test
@@ -68,6 +69,7 @@ class ApplyCalculationSnapshotServiceTest {
         assertEquals(first.applicationId(), replay.applicationId());
         assertEquals(1, fixture.work.movementWrites);
         assertEquals(1, fixture.work.outboxEvents);
+        assertEquals(2, fixture.work.idempotencyLocks);
     }
 
     @Test
@@ -152,6 +154,7 @@ class ApplyCalculationSnapshotServiceTest {
         final Map<String, ApplyCalculationSnapshotService.IdempotencyRecord> idempotency = new HashMap<>();
         int fixtureRevision = 3;
         String currentHash = "";
+        int idempotencyLocks;
         int movementWrites;
         int applicationRecords;
         int idempotencyRecords;
@@ -161,6 +164,13 @@ class ApplyCalculationSnapshotServiceTest {
         @Override public void setTenantScope(String tenant, String company) {
             assertEquals("tenant-1", tenant);
             assertEquals("company-1", company);
+        }
+
+        @Override public void lockIdempotencyKey(String tenant, String company, String key) {
+            assertEquals("tenant-1", tenant);
+            assertEquals("company-1", company);
+            assertFalse(key.isBlank());
+            idempotencyLocks++;
         }
 
         @Override public ApplyCalculationSnapshotService.AgreementState findAgreementForUpdate(String agreementId) {
