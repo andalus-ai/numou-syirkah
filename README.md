@@ -2,15 +2,15 @@
 
 Numou Syirkah is the domain capability for Sharia-specific partnership agreements and their economic lifecycle. It is designed for use by Syirkah Preneur, Syirkah.com / BOSS and other Numou consumers without imposing Syirkah semantics on conventional business capabilities.
 
-**Current state:** executable framework-neutral domain/application foundation plus an initial PostgreSQL JDBC transaction adapter. The application service validates trusted tenant/company/actor context, immutable calculation hashes, locked agreement revision and participant membership, approval evidence, idempotency, partner movements, application records and outbox events. The JDBC adapter persists movements, application, idempotency and outbox on one connection and accepts transaction-bound agreement/approval readers. PostgreSQL integration tests, automatic concurrent-replay translation, outbox dispatch and production runtime wiring remain outstanding. The original domain/application baseline passed [CI run 52457268001](https://github.com/andalus-ai/numou-syirkah/actions/runs/52457268001); this adapter PR's CI result has not yet been reported.
+**Current state:** executable framework-neutral domain/application foundation with a PostgreSQL JDBC transaction adapter. The adapter serializes tenant/company/idempotency-key requests using transaction-scoped PostgreSQL advisory locks, performs idempotency lookup after acquiring the lock, and persists movements, application, idempotency and outbox on one connection. PostgreSQL Testcontainers coverage now exercises concurrent replay, conflicting key reuse, transaction rollback and tenant/company RLS isolation. Outbox dispatch, production evidence-reader wiring and runtime database-role hardening remain outstanding. CI evidence for this branch is pending.
 
 ## Current modules
 
 - `numou-syirkah-domain`: immutable calculation artifact, deterministic content hashing and allocation invariants.
 - `numou-syirkah-application`: application command/port and `ApplyCalculationSnapshotService`, orchestrating trusted context, transaction-bound agreement/approval verification, party membership, idempotency, partner movements, application record and outbox event.
-- `numou-syirkah-persistence-jdbc`: initial PostgreSQL JDBC transaction adapter and schema migrations; not yet a complete deployable adapter without owner-provided evidence readers and production integration tests.
+- `numou-syirkah-persistence-jdbc`: PostgreSQL JDBC transaction adapter, schema migrations, transaction-bound evidence-reader SPI and PostgreSQL Testcontainers integration tests; production wiring and outbox dispatch remain outstanding.
 
-The `TransactionPort` contract requires idempotency lookup, agreement/approval reads, movement writes, application persistence and outbox enqueueing to share one durable transaction. The JDBC adapter exposes `AgreementReader` and `ApprovalReader` SPIs that receive the same connection; the composition layer must implement them using tenant-scoped locking/version checks.
+The `TransactionPort` contract requires idempotency serialization/lookup, agreement/approval reads, movement writes, application persistence and outbox enqueueing to share one durable transaction. The JDBC adapter acquires a transaction-scoped advisory lock before idempotency lookup and exposes a `TransactionalEvidenceReader` SPI receiving the same connection; the composition layer supplies tenant-scoped locking/version checks.
 
 CI: [Maven verification workflow](.github/workflows/maven-verify.yml) installs the canonical Numou shared parent from Core and runs the complete current reactor on pushed branches and pull requests.
 
@@ -51,4 +51,4 @@ Syirkah does not own:
 3. Read [Canonical Calculation Application Contract](docs/architecture/CALCULATION-APPLICATION-CONTRACT.md).
 4. Read [Finance Source Migration Inventory](docs/architecture/FINANCE-SOURCE-MIGRATION-INVENTORY.md).
 5. Read [JDBC Transaction Adapter](docs/architecture/JDBC-TRANSACTION-ADAPTER.md) and [PostgreSQL Persistence Baseline](docs/architecture/POSTGRESQL-PERSISTENCE-BASELINE.md).
-5. Do not copy the two Finance source implementations unchanged or delete their source modules before migration acceptance.
+6. Do not copy the two Finance source implementations unchanged or delete their source modules before migration acceptance.
