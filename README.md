@@ -2,7 +2,14 @@
 
 Numou Syirkah is the domain capability for Sharia-specific partnership agreements and their economic lifecycle. It is designed for use by Syirkah Preneur, Syirkah.com / BOSS and other Numou consumers without imposing Syirkah semantics on conventional business capabilities.
 
-**Current state:** architecture bootstrap only. Source implementations remain in `andalus-ai/numou-finance` pending a verified, compatibility-preserving extraction. This repository does not yet contain executable implementation, Maven modules, migrations or production adapters.
+**Current state:** initial executable domain/application foundation. The repository now contains a framework-neutral calculation snapshot model, deterministic content hashing, allocation invariants, an approved-snapshot application envelope and an application port. Initial Maven reactor validation and domain/application JUnit tests passed in [CI run 52457268001](https://github.com/andalus-ai/numou-syirkah/actions/runs/52457268001). Durable persistence, adapters, migrations, agreement lifecycle, subledger implementation and production integration remain unimplemented. The Finance source modules remain transitional and must not be removed before compatibility-preserving extraction.
+
+## Current modules
+
+- `numou-syirkah-domain`: immutable calculation artifact and domain-level validation; no framework dependency.
+- `numou-syirkah-application`: application command and port for applying approved snapshots; no persistence implementation yet.
+
+CI: [Maven verification workflow](.github/workflows/maven-verify.yml) installs the canonical Numou shared parent from Core and runs the complete current reactor.\n\nThe current Maven version is deliberately `0.2.0-SNAPSHOT` to avoid colliding with the existing `0.1.0-SNAPSHOT` Syirkah artifacts still built from `andalus-ai/numou-finance`. Do not publish or switch consumers until artifact coordinates, source ownership and migration sequencing are agreed.
 
 ## Ownership
 
@@ -38,5 +45,6 @@ Syirkah does not own:
 
 1. Read [AGENTS.md](AGENTS.md) before contributing.
 2. Read [Syirkah Capability Architecture](docs/architecture/SYIRKAH-CAPABILITY-ARCHITECTURE.md).
-3. Read [Finance Source Migration Inventory](docs/architecture/FINANCE-SOURCE-MIGRATION-INVENTORY.md).
-4. Do not copy the two Finance source implementations unchanged or delete their source modules before migration acceptance.
+3. Read [Canonical Calculation Application Contract](docs/architecture/CALCULATION-APPLICATION-CONTRACT.md).
+4. Read [Finance Source Migration Inventory](docs/architecture/FINANCE-SOURCE-MIGRATION-INVENTORY.md).
+5. Do not copy the two Finance source implementations unchanged or delete their source modules before migration acceptance.
