@@ -30,8 +30,8 @@ public final class JdbcOutboxDispatchPort implements OutboxDispatchPort {
                     FROM syirkah_outbox current_event
                     WHERE tenant_id = ? AND company_id = ?
                       AND (
-                        (delivery_state = 'PENDING' AND next_attempt_at <= ?)
-                        OR (delivery_state = 'IN_FLIGHT' AND lease_until <= ?)
+                        (delivery_state = 'PENDING' AND next_attempt_at <= clock_timestamp())
+                        OR (delivery_state = 'IN_FLIGHT' AND lease_until <= clock_timestamp())
                       )
                       AND NOT EXISTS (
                         SELECT 1 FROM syirkah_outbox earlier
@@ -50,7 +50,7 @@ public final class JdbcOutboxDispatchPort implements OutboxDispatchPort {
                 SET delivery_state = 'IN_FLIGHT',
                     claimed_by = ?,
                     lease_token = gen_random_uuid(),
-                    lease_until = ?,
+                    lease_until = clock_timestamp() + (? * interval '1 millisecond'),
                     attempts = attempts + 1
                 FROM candidates
                 WHERE event.event_id = candidates.event_id
@@ -66,11 +66,9 @@ public final class JdbcOutboxDispatchPort implements OutboxDispatchPort {
             try (PreparedStatement statement = connection.prepareStatement(sql)) {
                 statement.setString(1, request.tenantId());
                 statement.setString(2, request.companyId());
-                statement.setTimestamp(3, Timestamp.from(request.now()));
-                statement.setTimestamp(4, Timestamp.from(request.now()));
-                statement.setInt(5, request.batchSize());
-                statement.setString(6, request.workerId());
-                statement.setTimestamp(7, Timestamp.from(request.now().plus(request.leaseDuration())));
+                statement.setInt(3, request.batchSize());
+                statement.setString(4, request.workerId());
+                statement.setLong(5, request.leaseDuration().toMillis());
                 try (ResultSet rows = statement.executeQuery()) {
                     while (rows.next()) events.add(new ClaimedEvent(
                             rows.getString(1), rows.getString(2), rows.getString(3), rows.getString(4),
