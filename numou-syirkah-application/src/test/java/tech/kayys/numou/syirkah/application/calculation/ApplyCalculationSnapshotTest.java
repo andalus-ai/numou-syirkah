@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ApplyCalculationSnapshotTest {
     private CalculationSnapshot calculation() {
-        return CalculationSnapshot.create("calc-1", "agreement-1", 1, "close-1",
+        return CalculationSnapshot.create("tenant-1", "company-1", "calc-1", "agreement-1", 1, "close-1",
                 LocalDate.parse("2026-01-01"), LocalDate.parse("2026-01-31"),
                 Instant.parse("2026-02-01T00:00:00Z"), "algorithm", "1", "policy", "v1",
                 "IDR", 0, new BigDecimal("100"), CalculationSnapshot.ResultType.PROFIT,
