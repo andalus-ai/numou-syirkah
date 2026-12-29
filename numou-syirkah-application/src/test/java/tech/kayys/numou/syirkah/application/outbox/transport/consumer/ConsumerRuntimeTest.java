@@ -121,7 +121,7 @@ class ConsumerRuntimeTest {
         Source source = new Source();
         Delivery delivery = new Delivery(event("Known"));
         source.deliveries.add(delivery);
-        var runtime = runtime(source, validated -> { throw new IllegalArgumentException("invalid business payload"); });
+        var runtime = runtime(source, validated -> { throw new ConsumerFailureClassifier.PermanentConsumerFailureException("invalid business payload"); });
 
         var result = runtime.runOnce();
         assertTrue(delivery.quarantined);
