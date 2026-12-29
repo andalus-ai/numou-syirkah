@@ -7,8 +7,8 @@ import java.util.Locale;
 import java.util.Objects;
 
 /**
- * Immutable Syirkah economic fact. A movement records an entitlement or
- * capital event; it is not a general-ledger journal or cash settlement.
+ * Immutable Syirkah economic fact. A reversal is a new fact explicitly linked
+ * to the movement it compensates; it never mutates or deletes historical facts.
  */
 public record PartnerEconomicMovement(
         String movementId,
@@ -18,6 +18,7 @@ public record PartnerEconomicMovement(
         int agreementRevision,
         String partyId,
         MovementType type,
+        String reversalOfMovementId,
         BigDecimal amount,
         String currencyCode,
         int currencyScale,
@@ -35,7 +36,6 @@ public record PartnerEconomicMovement(
         RETAINED_PROFIT_ALLOCATION,
         DISTRIBUTION_LIABILITY_RECOGNITION,
         DISTRIBUTION_LIABILITY_SETTLEMENT,
-        CAPITAL_ADJUSTMENT,
         REVERSAL
     }
 
@@ -47,6 +47,13 @@ public record PartnerEconomicMovement(
         if (agreementRevision < 1) throw new IllegalArgumentException("agreementRevision must be positive");
         partyId = required(partyId, "partyId");
         Objects.requireNonNull(type, "type");
+        if (type == MovementType.REVERSAL) {
+            reversalOfMovementId = required(reversalOfMovementId, "reversalOfMovementId");
+        } else if (reversalOfMovementId != null && !reversalOfMovementId.isBlank()) {
+            throw new IllegalArgumentException("only REVERSAL may reference reversalOfMovementId");
+        } else {
+            reversalOfMovementId = null;
+        }
         Objects.requireNonNull(amount, "amount");
         if (amount.signum() <= 0) throw new IllegalArgumentException("movement amount must be positive");
         if (currencyScale < 0 || currencyScale > 9) throw new IllegalArgumentException("currencyScale must be between 0 and 9");
@@ -62,13 +69,8 @@ public record PartnerEconomicMovement(
         Objects.requireNonNull(occurredAt, "occurredAt");
     }
 
-    public boolean increasesCapital() {
-        return type == MovementType.CAPITAL_CONTRIBUTION || type == MovementType.CAPITAL_ADJUSTMENT;
-    }
-
-    public boolean decreasesCapital() {
-        return type == MovementType.CAPITAL_RETURN;
-    }
+    public boolean increasesCapital() { return type == MovementType.CAPITAL_CONTRIBUTION; }
+    public boolean decreasesCapital() { return type == MovementType.CAPITAL_RETURN; }
 
     private static String required(String value, String name) {
         Objects.requireNonNull(value, name);
