@@ -17,5 +17,6 @@
     <modules>
         <module>numou-syirkah-domain</module>
         <module>numou-syirkah-application</module>
+        <module>numou-syirkah-persistence-jdbc</module>
     </modules>
 </project>
