@@ -22,14 +22,12 @@ import java.util.function.Function;
 public final class JdbcTransactionPort implements TransactionPort {
     private final DataSource dataSource;
     private final Clock clock;
+    private final TransactionalEvidenceReader evidenceReader;
 
-    public JdbcTransactionPort(DataSource dataSource) {
-        this(dataSource, Clock.systemUTC());
-    }
-
-    public JdbcTransactionPort(DataSource dataSource, Clock clock) {
+    public JdbcTransactionPort(DataSource dataSource, Clock clock, TransactionalEvidenceReader evidenceReader) {
         this.dataSource = Objects.requireNonNull(dataSource, "dataSource");
         this.clock = Objects.requireNonNull(clock, "clock");
+        this.evidenceReader = Objects.requireNonNull(evidenceReader, "evidenceReader");
     }
 
     @Override
@@ -70,6 +68,31 @@ public final class JdbcTransactionPort implements TransactionPort {
 
         private JdbcWork(Connection connection) {
             this.connection = connection;
+        }
+
+        @Override
+        public void setTenantScope(String tenant, String company) {
+            scope(tenant, company);
+        }
+
+        @Override
+        public AgreementState findAgreementForUpdate(String agreementId) {
+            requireScope();
+            try {
+                return evidenceReader.findAgreementForUpdate(connection, tenantId, companyId, agreementId);
+            } catch (SQLException failure) {
+                throw persistence("Unable to lock and read Syirkah agreement revision", failure);
+            }
+        }
+
+        @Override
+        public ApprovalEvidence findApprovalForUpdate(String approvalId) {
+            requireScope();
+            try {
+                return evidenceReader.findApprovalForUpdate(connection, tenantId, companyId, approvalId);
+            } catch (SQLException failure) {
+                throw persistence("Unable to lock and read Syirkah approval evidence", failure);
+            }
         }
 
         @Override
@@ -246,6 +269,11 @@ public final class JdbcTransactionPort implements TransactionPort {
             }
         }
 
+        private void requireScope() {
+            if (tenantId == null || companyId == null)
+                throw new IllegalStateException("tenant/company scope must be established before evidence access");
+        }
+
         private void scope(String tenant, String company) {
             if (tenantId != null) {
                 if (!tenantId.equals(tenant) || !companyId.equals(company))
@@ -263,6 +291,20 @@ public final class JdbcTransactionPort implements TransactionPort {
                 throw persistence("Unable to establish transaction-local RLS scope", failure);
             }
         }
+    }
+
+    /**
+     * Integration seam for canonical agreement and approval owners.
+     * Implementations MUST use the supplied connection, tenant/company scope,
+     * and row/version locks (or immutable version predicates) so validation
+     * cannot race the partner movement commit. They must not open another
+     * connection or silently fall back to an unscoped read.
+     */
+    public interface TransactionalEvidenceReader {
+        AgreementState findAgreementForUpdate(Connection connection, String tenantId,
+                                              String companyId, String agreementId) throws SQLException;
+        ApprovalEvidence findApprovalForUpdate(Connection connection, String tenantId,
+                                                String companyId, String approvalId) throws SQLException;
     }
 
     private static String json(String key, String value) {
