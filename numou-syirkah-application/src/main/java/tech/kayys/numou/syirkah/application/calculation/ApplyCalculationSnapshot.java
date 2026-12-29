@@ -44,6 +44,8 @@ public record ApplyCalculationSnapshot(
         causationId = required(causationId, "causationId");
         if (!calculation.hasValidContentHash()) throw new IllegalArgumentException("calculation content hash mismatch");
         if (approval.state() != ApprovalState.APPROVED) throw new IllegalArgumentException("calculation is not approved");
+        if (approval.approvedAt().isAfter(requestedAt))
+            throw new IllegalArgumentException("approval cannot occur after the application request");
         if (!approval.calculationHash().equals(calculation.contentHash()))
             throw new IllegalArgumentException("approval is not bound to this calculation hash");
         if (!approval.policyId().equals(calculation.shariaPolicyId())
