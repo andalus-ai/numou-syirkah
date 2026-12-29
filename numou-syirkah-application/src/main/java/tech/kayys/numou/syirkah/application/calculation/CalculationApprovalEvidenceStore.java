@@ -3,6 +3,7 @@ package tech.kayys.numou.syirkah.application.calculation;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.Locale;
+import java.time.temporal.ChronoUnit;
 
 /**
  * Durable projection of a governance decision required by the Syirkah
@@ -31,7 +32,7 @@ public interface CalculationApprovalEvidenceStore {
             policyId = required(policyId, "policyId");
             policyVersion = required(policyVersion, "policyVersion");
             approvedBy = required(approvedBy, "approvedBy");
-            Objects.requireNonNull(approvedAt, "approvedAt");
+            approvedAt = Objects.requireNonNull(approvedAt, "approvedAt").truncatedTo(ChronoUnit.MICROS);
         }
     }
 
