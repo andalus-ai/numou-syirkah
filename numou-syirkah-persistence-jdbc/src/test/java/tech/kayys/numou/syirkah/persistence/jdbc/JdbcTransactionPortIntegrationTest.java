@@ -338,6 +338,7 @@ class JdbcTransactionPortIntegrationTest {
                 for (String partyId : List.of("party-a", "party-b")) {
                     party.setString(1, TENANT);
                     party.setString(2, COMPANY);
+                    party.setString(3, partyId);
                     party.addBatch();
                 }
                 party.executeBatch();
