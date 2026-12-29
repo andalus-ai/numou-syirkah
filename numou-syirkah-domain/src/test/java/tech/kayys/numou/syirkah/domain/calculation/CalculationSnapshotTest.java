@@ -35,6 +35,18 @@ class CalculationSnapshotTest {
         assertTrue(first.hasValidContentHash());
     }
 
+    @Test void changingAnEconomicInputInvalidatesTheStoredHash() {
+        var original = profit();
+        var altered = new CalculationSnapshot(original.calculationId(), original.agreementId(),
+                original.agreementRevision(), original.sourceCloseId(), original.periodStart(),
+                original.periodEnd(), original.sourceCutoffAt(), original.algorithmId(), "2.0",
+                original.shariaPolicyId(), original.shariaPolicyVersion(), original.currencyCode(),
+                original.currencyScale(), original.netResult(), original.resultType(),
+                original.lossClassification(), original.allocations(), original.evidenceRefs(),
+                original.contentHash());
+        assertFalse(altered.hasValidContentHash());
+    }
+
     @Test void allocationsMustEqualTheNetProfit() {
         assertThrows(IllegalArgumentException.class, () -> CalculationSnapshot.create("calc-2", "agreement-1", 1,
                 "close-1", LocalDate.parse("2026-01-01"), LocalDate.parse("2026-01-31"),
