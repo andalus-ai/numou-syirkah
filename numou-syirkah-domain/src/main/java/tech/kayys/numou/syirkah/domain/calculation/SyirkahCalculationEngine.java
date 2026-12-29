@@ -25,11 +25,10 @@ public final class SyirkahCalculationEngine {
         if (command == null) throw new NullPointerException("command");
         AgreementVersion agreement = command.agreement();
         validateAgreementWindow(agreement, command.periodStart(), command.periodEnd());
-        if (!command.shariaPolicyId().equals(agreement.lossPolicyId())
-                || !command.shariaPolicyVersion().equals(agreement.lossPolicyVersion())) {
-            throw new IllegalArgumentException("Calculation policy must match the policy pinned to the agreement revision");
-        }
 
+        // The agreement revision pins its own loss-allocation policy. The
+        // separately supplied Sharia profile is recorded as contextual policy
+        // evidence and must not be conflated with that loss-policy identifier.
         BigDecimal net = exactScale(command.netResult(), agreement.currencyScale(), "netResult");
         List<String> evidence = new ArrayList<>(command.evidenceRefs());
         List<CalculationSnapshot.AllocationLine> allocations = List.of();
@@ -64,7 +63,6 @@ public final class SyirkahCalculationEngine {
             }
         }
 
-        List<CalculationSnapshot.AllocationLine> lines = allocations;
         return CalculationSnapshot.create(
                 command.tenantId(), command.companyId(), command.calculationId(),
                 agreement.agreementId(), agreement.revision(), command.sourceCloseId(),
@@ -72,7 +70,7 @@ public final class SyirkahCalculationEngine {
                 command.algorithmId(), command.algorithmVersion(),
                 command.shariaPolicyId(), command.shariaPolicyVersion(),
                 agreement.currencyCode(), agreement.currencyScale(), net, resultType,
-                cause, lines, evidence);
+                cause, allocations, evidence);
     }
 
     private static void validateAgreementWindow(AgreementVersion agreement, LocalDate start, LocalDate end) {
