@@ -96,37 +96,9 @@ public final class JdbcTransactionPort implements TransactionPort {
         }
 
         @Override
-        public void setTenantScope(String tenant, String company) {
-            scope(tenant, company);
-        }
-
-        @Override
-        public AgreementState findAgreementForUpdate(String agreementId) {
-            if (tenantId == null) throw new IllegalStateException("tenant scope must be set before agreement lookup");
-            try {
-                return Objects.requireNonNull(
-                        agreements.findForUpdate(connection, tenantId, companyId, agreementId),
-                        "agreement reader result");
-            } catch (SQLException failure) {
-                throw persistence("Unable to lock/read Syirkah agreement revision", failure);
-            }
-        }
-
-        @Override
-        public ApprovalEvidence findApprovalForUpdate(String approvalId) {
-            if (tenantId == null) throw new IllegalStateException("tenant scope must be set before approval lookup");
-            try {
-                return Objects.requireNonNull(
-                        approvals.findForUpdate(connection, tenantId, companyId, approvalId),
-                        "approval reader result");
-            } catch (SQLException failure) {
-                throw persistence("Unable to lock/read Syirkah approval evidence", failure);
-            }
-        }
-
-        @Override
         public IdempotencyRecord findIdempotency(String tenant, String company, String key) {
             scope(tenant, company);
+            lockIdempotencyKey(tenant, company, key);
             String sql = """
                     SELECT request_fingerprint, application_id, aggregate_sequence
                     FROM syirkah_idempotency
@@ -298,6 +270,21 @@ public final class JdbcTransactionPort implements TransactionPort {
             }
         }
 
+        private void lockIdempotencyKey(String tenant, String company, String key) {
+            // Serialize requests sharing an idempotency key before the read.
+            // The lock is transaction-scoped and therefore released on commit/rollback.
+            String lockKey = tenant.length() + ":" + tenant
+                    + company.length() + ":" + company
+                    + key.length() + ":" + key;
+            try (PreparedStatement statement = connection.prepareStatement(
+                    "SELECT pg_advisory_xact_lock(hashtextextended(?, 0))")) {
+                statement.setString(1, lockKey);
+                statement.execute();
+            } catch (SQLException failure) {
+                throw persistence("Unable to acquire Syirkah idempotency lock", failure);
+            }
+        }
+
         private void requireScope() {
             if (tenantId == null || companyId == null)
                 throw new IllegalStateException("tenant/company scope must be established before evidence access");
@@ -373,22 +360,6 @@ public final class JdbcTransactionPort implements TransactionPort {
 
     private static PersistenceException persistence(String message, SQLException failure) {
         return new PersistenceException(message, failure);
-    }
-
-    /**
-     * Readers must execute SELECT ... FOR UPDATE (or an equivalent immutable
-     * version check) on the supplied transaction-bound connection.
-     */
-    @FunctionalInterface
-    public interface AgreementReader {
-        AgreementState findForUpdate(Connection connection, String tenantId, String companyId,
-                                     String agreementId) throws SQLException;
-    }
-
-    @FunctionalInterface
-    public interface ApprovalReader {
-        ApprovalEvidence findForUpdate(Connection connection, String tenantId, String companyId,
-                                       String approvalId) throws SQLException;
     }
 
     public static final class PersistenceException extends RuntimeException {
