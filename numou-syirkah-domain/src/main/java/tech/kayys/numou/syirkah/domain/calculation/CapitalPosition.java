@@ -5,7 +5,7 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.Objects;
 
-/** Verified partner capital-at-risk position at the exact close date. */
+/** Verified partner capital-at-risk position as of the calculation period end. */
 public record CapitalPosition(
         String partyId,
         BigDecimal amountAtRisk,

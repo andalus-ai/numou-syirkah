@@ -1,114 +1,145 @@
 package tech.kayys.numou.syirkah.domain.calculation;
 
+import tech.kayys.numou.syirkah.domain.agreement.AgreementPartyTerms;
+import tech.kayys.numou.syirkah.domain.agreement.AgreementVersion;
+import tech.kayys.numou.syirkah.domain.agreement.LossAllocationMode;
+import tech.kayys.numou.syirkah.domain.agreement.SyirkahPartyRole;
+
 import java.math.BigDecimal;
 import java.math.BigInteger;
-import java.time.LocalDate;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
-import tech.kayys.numou.syirkah.domain.agreement.AgreementPartyTerms;
-import tech.kayys.numou.syirkah.domain.agreement.AgreementVersion;
-import tech.kayys.numou.syirkah.domain.agreement.LossAllocationMode;
-
 /**
- * Pure deterministic economic calculation. It never posts journals, creates
- * partner debt, approves distributions, or executes payments.
+ * Pure deterministic Syirkah calculation. It allocates economic results only;
+ * it does not decide misconduct, recognize debt, post journals or transfer cash.
  */
 public final class SyirkahCalculationEngine {
+    public static final String ALGORITHM_ID = "numou-syirkah-calculation";
+    public static final String ALGORITHM_VERSION = "1";
 
-    public CalculationSnapshot calculate(CalculationCommand command) {
-        if (command == null) throw new NullPointerException("command");
-        AgreementVersion agreement = command.agreement();
-        validateAgreementWindow(agreement, command.periodStart(), command.periodEnd());
+    public CalculationSnapshot calculate(
+            String tenantId,
+            String companyId,
+            String calculationId,
+            AgreementVersion agreement,
+            String sourceCloseId,
+            Instant sourceCutoffAt,
+            FinancialResult financialResult,
+            List<CapitalPosition> capitalPositions,
+            LossClassification lossClassification,
+            String shariaPolicyId,
+            String shariaPolicyVersion) {
 
-        // The agreement revision pins its own loss-allocation policy. The
-        // separately supplied Sharia profile is recorded as contextual policy
-        // evidence and must not be conflated with that loss-policy identifier.
-        BigDecimal net = exactScale(command.netResult(), agreement.currencyScale(), "netResult");
-        List<String> evidence = new ArrayList<>(command.evidenceRefs());
-        List<CalculationSnapshot.AllocationLine> allocations = List.of();
+        Objects.requireNonNull(agreement, "agreement");
+        Objects.requireNonNull(financialResult, "financialResult");
+        Objects.requireNonNull(lossClassification, "lossClassification");
+        Objects.requireNonNull(sourceCutoffAt, "sourceCutoffAt");
+        if (!agreement.currencyCode().equals(financialResult.currencyCode()))
+            throw new IllegalArgumentException("Agreement and financial result currencies differ");
+        if (agreement.currencyScale() != financialResult.currencyScale())
+            throw new IllegalArgumentException("Agreement and financial result precision policies differ");
+        if (!agreement.isEffectiveOn(financialResult.periodStart()) || !agreement.isEffectiveOn(financialResult.periodEnd()))
+            throw new IllegalArgumentException("One agreement revision must cover the entire calculation period");
+
+        BigDecimal net = financialResult.netResult();
+        List<CapitalPosition> positions = validateCapitalPositions(
+                agreement, financialResult, capitalPositions, net.signum() < 0
+                        && lossClassification.cause() != LossCause.NOT_APPLICABLE
+                        && (lossClassification.cause() == LossCause.ORDINARY_BUSINESS
+                            || lossClassification.cause() == LossCause.FORCE_MAJEURE)
+                        && agreement.lossAllocationMode() != LossAllocationMode.MANUAL_REVIEW_REQUIRED);
+
         CalculationSnapshot.ResultType resultType;
-        CalculationSnapshot.LossClassification cause = command.lossClassification();
+        CalculationSnapshot.LossClassification snapshotCause = mapCause(lossClassification.cause());
+        List<CalculationSnapshot.AllocationLine> allocations = List.of();
 
         if (net.signum() > 0) {
-            requireNoLossClassification(cause);
-            List<Weight> weights = agreement.parties().stream()
-                    .map(p -> new Weight(p.partyId(), BigInteger.valueOf(p.profitSharingRatio().basisPoints()), "NISBAH"))
-                    .toList();
-            allocations = allocate(net, agreement.currencyScale(), weights);
+            requireNotLoss(lossClassification, "Profitable period");
+            allocations = allocate(net, financialResult.currencyScale(),
+                    agreement.parties().stream().map(p -> new Weight(p.partyId(),
+                            BigInteger.valueOf(p.profitSharingRatio().basisPoints()),
+                            "APPROVED_NISBAH", Integer.toString(p.profitSharingRatio().basisPoints()))).toList());
             resultType = CalculationSnapshot.ResultType.PROFIT;
+            snapshotCause = CalculationSnapshot.LossClassification.NONE;
         } else if (net.signum() == 0) {
-            requireNoLossClassification(cause);
+            requireNotLoss(lossClassification, "Break-even period");
             resultType = CalculationSnapshot.ResultType.BREAK_EVEN;
+            snapshotCause = CalculationSnapshot.LossClassification.NONE;
         } else {
-            if (cause == CalculationSnapshot.LossClassification.NONE) {
-                throw new IllegalArgumentException("A negative result requires an evidence-backed loss classification");
-            }
-            if (cause != CalculationSnapshot.LossClassification.ORDINARY_BUSINESS
-                    && cause != CalculationSnapshot.LossClassification.FORCE_MAJEURE) {
+            if (lossClassification.cause() == LossCause.NOT_APPLICABLE)
+                throw new IllegalArgumentException("A negative result requires an explicit loss classification");
+            if (!isAutomaticallyAllocatable(lossClassification.cause())) {
                 resultType = CalculationSnapshot.ResultType.RESPONSIBILITY_REVIEW_REQUIRED;
             } else if (agreement.lossAllocationMode() == LossAllocationMode.MANUAL_REVIEW_REQUIRED) {
                 resultType = CalculationSnapshot.ResultType.POLICY_REVIEW_REQUIRED;
             } else {
-                List<CapitalPosition> positions = validateCapitalPositions(command.capitalPositions(), agreement,
-                        command.periodEnd());
-                positions.stream().map(CapitalPosition::evidenceRef).forEach(evidence::add);
-                allocations = allocate(net.abs(), agreement.currencyScale(), lossWeights(agreement, positions));
+                allocations = allocate(net.abs(), financialResult.currencyScale(), lossWeights(agreement, positions));
                 resultType = CalculationSnapshot.ResultType.LOSS;
             }
         }
 
+        List<String> evidence = new ArrayList<>(financialResult.evidenceRefs());
+        evidence.addAll(lossClassification.evidenceRefs());
+        positions.forEach(p -> evidence.add(p.evidenceRef()));
+        evidence.add("calculation-input-sha256:" + inputHash(agreement, financialResult, positions, lossClassification));
         return CalculationSnapshot.create(
-                command.tenantId(), command.companyId(), command.calculationId(),
-                agreement.agreementId(), agreement.revision(), command.sourceCloseId(),
-                command.periodStart(), command.periodEnd(), command.sourceCutoffAt(),
-                command.algorithmId(), command.algorithmVersion(),
-                command.shariaPolicyId(), command.shariaPolicyVersion(),
-                agreement.currencyCode(), agreement.currencyScale(), net, resultType,
-                cause, allocations, evidence);
+                tenantId, companyId, calculationId, agreement.agreementId(), agreement.revision(),
+                sourceCloseId, financialResult.periodStart(), financialResult.periodEnd(), sourceCutoffAt,
+                ALGORITHM_ID, ALGORITHM_VERSION, shariaPolicyId, shariaPolicyVersion,
+                financialResult.currencyCode(), financialResult.currencyScale(), net,
+                resultType, snapshotCause, allocations, evidence);
     }
 
-    private static void validateAgreementWindow(AgreementVersion agreement, LocalDate start, LocalDate end) {
-        if (!agreement.isEffectiveOn(start) || !agreement.isEffectiveOn(end)) {
-            throw new IllegalArgumentException("One agreement revision must cover the entire calculation period; split periods across revisions");
-        }
+    private static void requireNotLoss(LossClassification classification, String context) {
+        if (classification.cause() != LossCause.NOT_APPLICABLE)
+            throw new IllegalArgumentException(context + " must use NOT_APPLICABLE loss classification");
     }
 
-    private static void requireNoLossClassification(CalculationSnapshot.LossClassification cause) {
-        if (cause != CalculationSnapshot.LossClassification.NONE) {
-            throw new IllegalArgumentException("Loss classification must be NONE for profit or break-even results");
-        }
+    private static boolean isAutomaticallyAllocatable(LossCause cause) {
+        return cause == LossCause.ORDINARY_BUSINESS || cause == LossCause.FORCE_MAJEURE;
     }
 
-    private static List<CapitalPosition> validateCapitalPositions(
-            List<CapitalPosition> supplied, AgreementVersion agreement, LocalDate periodEnd) {
-        Set<String> contractParties = new HashSet<>();
-        agreement.parties().forEach(p -> contractParties.add(p.partyId()));
+    private static CalculationSnapshot.LossClassification mapCause(LossCause cause) {
+        return switch (cause) {
+            case NOT_APPLICABLE -> CalculationSnapshot.LossClassification.NONE;
+            case ORDINARY_BUSINESS -> CalculationSnapshot.LossClassification.ORDINARY_BUSINESS;
+            case FORCE_MAJEURE -> CalculationSnapshot.LossClassification.FORCE_MAJEURE;
+            case NEGLIGENCE, MISCONDUCT, CONTRACT_BREACH, UNDETERMINED -> CalculationSnapshot.LossClassification.DISPUTED;
+        };
+    }
+
+    private static List<CapitalPosition> validateCapitalPositions(AgreementVersion agreement,
+            FinancialResult result, List<CapitalPosition> supplied, boolean required) {
+        List<CapitalPosition> positions = List.copyOf(Objects.requireNonNull(supplied, "capitalPositions"));
+        if (!required && positions.isEmpty()) return List.of();
+        Set<String> agreementParties = new HashSet<>();
+        agreement.parties().forEach(p -> agreementParties.add(p.partyId()));
         Map<String, CapitalPosition> byParty = new HashMap<>();
-        for (CapitalPosition position : supplied) {
-            if (!contractParties.contains(position.partyId())) {
-                throw new IllegalArgumentException("Capital position belongs to a non-agreement party: " + position.partyId());
-            }
-            if (!agreement.currencyCode().equals(position.currencyCode())
-                    || agreement.currencyScale() != position.currencyScale()) {
-                throw new IllegalArgumentException("Capital position currency or precision mismatch: " + position.partyId());
-            }
-            if (!periodEnd.equals(position.asOfDate())) {
-                throw new IllegalArgumentException("Capital position must be as of period end: " + position.partyId());
-            }
-            if (byParty.put(position.partyId(), position) != null) {
+        for (CapitalPosition position : positions) {
+            if (!agreementParties.contains(position.partyId()))
+                throw new IllegalArgumentException("Capital position belongs to a party outside the agreement: " + position.partyId());
+            if (!result.currencyCode().equals(position.currencyCode()) || result.currencyScale() != position.currencyScale())
+                throw new IllegalArgumentException("Capital position currency/precision mismatch: " + position.partyId());
+            if (!result.periodEnd().equals(position.asOfDate()))
+                throw new IllegalArgumentException("Capital position must be verified as of period end: " + position.partyId());
+            if (byParty.put(position.partyId(), position) != null)
                 throw new IllegalArgumentException("Duplicate capital position: " + position.partyId());
-            }
         }
-        if (byParty.size() != contractParties.size()) {
-            throw new IllegalArgumentException("A verified capital position is required for every agreement party before loss allocation");
-        }
-        return supplied.stream().sorted(Comparator.comparing(CapitalPosition::partyId)).toList();
+        if (required && byParty.size() != agreement.parties().size())
+            throw new IllegalArgumentException("A verified capital position is required for every agreement party");
+        return positions.stream().sorted(Comparator.comparing(CapitalPosition::partyId)).toList();
     }
 
     private static List<Weight> lossWeights(AgreementVersion agreement, List<CapitalPosition> positions) {
@@ -118,54 +149,107 @@ public final class SyirkahCalculationEngine {
         for (AgreementPartyTerms party : agreement.parties()) {
             if (agreement.lossAllocationMode() == LossAllocationMode.CAPITAL_PROVIDER_ONLY
                     && !party.role().contributesCapitalByRole()) continue;
-            BigInteger amount = byParty.get(party.partyId()).amountAtRisk()
-                    .movePointRight(agreement.currencyScale()).toBigIntegerExact();
-            if (amount.signum() > 0) weights.add(new Weight(party.partyId(), amount, "CAPITAL_AT_RISK"));
+            CapitalPosition position = byParty.get(party.partyId());
+            if (position == null) throw new IllegalArgumentException("Missing capital position for " + party.partyId());
+            BigInteger minorUnits = position.amountAtRisk().movePointRight(position.currencyScale()).toBigIntegerExact();
+            if (minorUnits.signum() > 0) {
+                String basis = agreement.lossAllocationMode() == LossAllocationMode.CAPITAL_PROVIDER_ONLY
+                        ? "ELIGIBLE_CAPITAL_PROVIDER_AT_RISK" : "CAPITAL_AT_RISK";
+                weights.add(new Weight(party.partyId(), minorUnits, basis, minorUnits.toString()));
+            }
         }
-        if (weights.isEmpty()) throw new IllegalStateException("No eligible positive capital-at-risk position under the pinned loss policy");
+        if (weights.isEmpty()) throw new IllegalStateException("No eligible positive capital-at-risk positions");
         return List.copyOf(weights);
     }
 
-    /** Largest-remainder apportionment in minor currency units with stable party-ID tie-breaks. */
+    /** Largest-remainder apportionment; ties are resolved by stable party ID. */
     private static List<CalculationSnapshot.AllocationLine> allocate(
             BigDecimal amount, int scale, List<Weight> weights) {
         BigInteger totalMinor = amount.movePointRight(scale).toBigIntegerExact();
         BigInteger totalWeight = weights.stream().map(Weight::value).reduce(BigInteger.ZERO, BigInteger::add);
-        if (totalWeight.signum() <= 0) throw new IllegalArgumentException("Allocation weights must have a positive total");
-
+        if (totalMinor.signum() < 0 || totalWeight.signum() <= 0)
+            throw new IllegalArgumentException("Allocation amount and weights must be positive");
         List<Remainder> remainders = new ArrayList<>();
         BigInteger assigned = BigInteger.ZERO;
         for (Weight weight : weights) {
-            BigInteger[] division = totalMinor.multiply(weight.value()).divideAndRemainder(totalWeight);
-            assigned = assigned.add(division[0]);
-            remainders.add(new Remainder(weight.partyId(), division[0], division[1], weight.basis()));
+            BigInteger[] qr = totalMinor.multiply(weight.value()).divideAndRemainder(totalWeight);
+            assigned = assigned.add(qr[0]);
+            remainders.add(new Remainder(weight, qr[0], qr[1]));
         }
-        int remaining = totalMinor.subtract(assigned).intValueExact();
+        int leftover = totalMinor.subtract(assigned).intValueExact();
         remainders.sort(Comparator.comparing(Remainder::remainder).reversed()
-                .thenComparing(Remainder::partyId));
-        Map<String, BigInteger> result = new HashMap<>();
+                .thenComparing(r -> r.weight().partyId()));
+        Map<String, CalculationSnapshot.AllocationLine> result = new HashMap<>();
         for (int i = 0; i < remainders.size(); i++) {
-            Remainder remainder = remainders.get(i);
-            result.put(remainder.partyId(), remainder.floor().add(i < remaining ? BigInteger.ONE : BigInteger.ZERO));
+            Remainder r = remainders.get(i);
+            BigInteger minor = r.floor().add(i < leftover ? BigInteger.ONE : BigInteger.ZERO);
+            if (minor.signum() > 0) {
+                result.put(r.weight().partyId(), new CalculationSnapshot.AllocationLine(
+                        r.weight().partyId(), new BigDecimal(minor, scale),
+                        r.weight().basis(), r.weight().ratio()));
+            }
         }
-        Map<String, Weight> byParty = new HashMap<>();
-        weights.forEach(w -> byParty.put(w.partyId(), w));
-        return result.entrySet().stream().filter(e -> e.getValue().signum() > 0)
-                .sorted(Map.Entry.comparingByKey())
-                .map(e -> {
-                    Weight weight = byParty.get(e.getKey());
-                    BigDecimal allocated = new BigDecimal(e.getValue(), scale);
-                    String ratio = new BigDecimal(weight.value()).divide(new BigDecimal(totalWeight), 12,
-                            java.math.RoundingMode.HALF_EVEN).stripTrailingZeros().toPlainString();
-                    return new CalculationSnapshot.AllocationLine(e.getKey(), allocated, weight.basis(), ratio);
-                }).toList();
+        return result.values().stream().sorted(Comparator.comparing(CalculationSnapshot.AllocationLine::partyId)).toList();
     }
 
-    private static BigDecimal exactScale(BigDecimal value, int scale, String name) {
-        try { return value.setScale(scale, java.math.RoundingMode.UNNECESSARY); }
-        catch (ArithmeticException ex) { throw new IllegalArgumentException(name + " exceeds agreement currency scale", ex); }
+    private static String inputHash(AgreementVersion agreement, FinancialResult result,
+            List<CapitalPosition> positions, LossClassification loss) {
+        StringBuilder canonical = new StringBuilder();
+        append(canonical, "syirkah-calculation-input:v1");
+        append(canonical, agreement.agreementId());
+        append(canonical, Integer.toString(agreement.revision()));
+        append(canonical, agreement.type().name());
+        append(canonical, agreement.effectiveFrom().toString());
+        append(canonical, agreement.effectiveUntil() == null ? "" : agreement.effectiveUntil().toString());
+        append(canonical, agreement.currencyCode());
+        append(canonical, Integer.toString(agreement.currencyScale()));
+        append(canonical, agreement.lossAllocationMode().name());
+        append(canonical, agreement.lossPolicyId());
+        append(canonical, agreement.lossPolicyVersion());
+        append(canonical, agreement.policyApprovalReference());
+        append(canonical, agreement.agreementEvidenceId());
+        append(canonical, agreement.approvedBy());
+        append(canonical, agreement.approvedAt().toString());
+        agreement.parties().stream().sorted(Comparator.comparing(AgreementPartyTerms::partyId)).forEach(p -> {
+            append(canonical, p.partyId());
+            append(canonical, p.role().name());
+            append(canonical, Integer.toString(p.profitSharingRatio().basisPoints()));
+        });
+        append(canonical, result.periodStart().toString());
+        append(canonical, result.periodEnd().toString());
+        append(canonical, result.currencyCode());
+        append(canonical, Integer.toString(result.currencyScale()));
+        append(canonical, result.revenue().toPlainString());
+        append(canonical, result.directCosts().toPlainString());
+        append(canonical, result.operatingCosts().toPlainString());
+        append(canonical, result.otherCosts().toPlainString());
+        result.evidenceRefs().forEach(ref -> append(canonical, ref));
+        append(canonical, loss.cause().name());
+        loss.evidenceRefs().forEach(ref -> append(canonical, ref));
+        append(canonical, loss.classifiedBy() == null ? "" : loss.classifiedBy());
+        append(canonical, loss.classifiedAt() == null ? "" : loss.classifiedAt().toString());
+        append(canonical, loss.decisionReference() == null ? "" : loss.decisionReference());
+        positions.stream().sorted(Comparator.comparing(CapitalPosition::partyId)).forEach(p -> {
+            append(canonical, p.partyId());
+            append(canonical, p.amountAtRisk().toPlainString());
+            append(canonical, p.currencyCode());
+            append(canonical, Integer.toString(p.currencyScale()));
+            append(canonical, p.asOfDate().toString());
+            append(canonical, p.evidenceRef());
+        });
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(canonical.toString().getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 is unavailable", impossible);
+        }
     }
 
-    private record Weight(String partyId, BigInteger value, String basis) { }
-    private record Remainder(String partyId, BigInteger floor, BigInteger remainder, String basis) { }
+    private static void append(StringBuilder target, String value) {
+        int bytes = value.getBytes(StandardCharsets.UTF_8).length;
+        target.append(bytes).append(':').append(value);
+    }
+
+    private record Weight(String partyId, BigInteger value, String basis, String ratio) { }
+    private record Remainder(Weight weight, BigInteger floor, BigInteger remainder) { }
 }
