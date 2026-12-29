@@ -3,9 +3,13 @@ package tech.kayys.numou.syirkah.application.calculation;
 import tech.kayys.numou.syirkah.domain.calculation.CalculationSnapshot;
 
 import java.time.Instant;
-import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 
 /**
  * Coordinates the atomic application of an already-calculated and approved
@@ -76,7 +80,7 @@ public final class ApplyCalculationSnapshotService implements CalculationApplica
                     context.tenantId(), context.companyId(), command.idempotencyKey());
             if (existing != null) {
                 if (!existing.requestFingerprint().equals(fingerprint))
-                    return new Conflict(existing.applicationId(), ConflictReason.IDEMPOTENCY_KEY_REUSED);
+                    return new Conflict(existing.applicationId(), CalculationApplicationPort.ConflictReason.IDEMPOTENCY_KEY_REUSED);
                 return new AlreadyApplied(existing.applicationId(), existing.aggregateSequence());
             }
 
@@ -105,10 +109,21 @@ public final class ApplyCalculationSnapshotService implements CalculationApplica
     private static String requestFingerprint(ApplyCalculationSnapshot command) {
         // The immutable snapshot hash plus approval identity and request scope
         // define the semantic request. Correlation metadata is intentionally excluded.
-        return String.join("|", "apply-calculation:v1", command.tenantId(), command.companyId(),
+        String[] fields = {"apply-calculation:v1", command.tenantId(), command.companyId(),
                 command.actorRef(), command.calculation().contentHash(), command.approval().approvalId(),
                 command.approval().calculationHash(), command.approval().policyId(),
-                command.approval().policyVersion());
+                command.approval().policyVersion()};
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            for (String field : fields) {
+                byte[] bytes = field.getBytes(StandardCharsets.UTF_8);
+                digest.update(ByteBuffer.allocate(Integer.BYTES).putInt(bytes.length).array());
+                digest.update(bytes);
+            }
+            return HexFormat.of().formatHex(digest.digest());
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 is unavailable", impossible);
+        }
     }
 
     private static void requireEqual(Object actual, Object expected, String message) {
@@ -154,8 +169,6 @@ public final class ApplyCalculationSnapshotService implements CalculationApplica
             String agreementId, int agreementRevision, String calculationHash,
             String policyId, String policyVersion, long aggregateSequence,
             String correlationId, String causationId, Instant occurredAt) {}
-
-    public enum ConflictReason { IDEMPOTENCY_KEY_REUSED }
 
     public static final class ApplicationRejectedException extends RuntimeException {
         public ApplicationRejectedException(String message) { super(message); }
