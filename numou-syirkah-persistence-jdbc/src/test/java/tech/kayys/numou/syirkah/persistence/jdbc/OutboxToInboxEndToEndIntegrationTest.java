@@ -205,7 +205,7 @@ class OutboxToInboxEndToEndIntegrationTest {
                 statement.setString(7, EVENT_TYPE);
                 statement.setInt(8, 1);
                 statement.setString(9, PAYLOAD);
-                statement.setObject(10, OCCURRED_AT);
+                statement.setTimestamp(10, java.sql.Timestamp.from(OCCURRED_AT));
                 statement.executeUpdate();
             }
             connection.commit();
