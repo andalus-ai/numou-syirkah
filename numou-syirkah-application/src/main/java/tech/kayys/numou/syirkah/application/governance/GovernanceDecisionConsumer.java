@@ -21,11 +21,18 @@ public final class GovernanceDecisionConsumer {
     }
 
     public GovernanceDecisionProjectionUseCase.ProjectionResult onMessage(
-            String eventType, int schemaVersion, byte[] payload) throws Exception {
+            String eventType, int schemaVersion, String transportEventId,
+            String transportTenantId, byte[] payload) throws Exception {
         if (!EVENT_TYPE.equals(eventType) || schemaVersion != SCHEMA_VERSION)
             throw new UnsupportedGovernanceEventException(eventType, schemaVersion);
         Objects.requireNonNull(payload, "payload");
+        Objects.requireNonNull(transportEventId, "transportEventId");
+        Objects.requireNonNull(transportTenantId, "transportTenantId");
         GovernanceDecisionEvent event = Objects.requireNonNull(decoder.decodeV1(payload), "decoded event");
+        if (!event.eventId().toString().equals(transportEventId))
+            throw new GovernanceEventEnvelopeMismatchException("transport event ID does not match payload event ID");
+        if (!event.tenantId().equals(transportTenantId))
+            throw new GovernanceEventEnvelopeMismatchException("transport tenant does not match payload tenant");
         return projection.project(event);
     }
 
@@ -38,5 +45,9 @@ public final class GovernanceDecisionConsumer {
         public UnsupportedGovernanceEventException(String eventType, int version) {
             super("Unsupported Governance event schema: " + eventType + " v" + version);
         }
+    }
+
+    public static final class GovernanceEventEnvelopeMismatchException extends RuntimeException {
+        public GovernanceEventEnvelopeMismatchException(String message) { super(message); }
     }
 }
