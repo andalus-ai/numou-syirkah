@@ -112,10 +112,17 @@ public final class KafkaConsumerEventSource implements ConsumerEventSource, Auto
                 for (ConsumerRecord<String, byte[]> record : records) {
                     TopicPartition partition = new TopicPartition(record.topic(), record.partition());
                     if (delayedRetries.containsKey(partition)) continue;
-                    TrustedTenantCompanyScope scope = scopeResolver.resolve(record);
-                    ReceivedEvent event = KafkaEventHeaders.toEvent(record, scope);
-                    outstanding = new EventDeliveryImpl(record, event);
-                    return outstanding;
+                    try {
+                        TrustedTenantCompanyScope scope = scopeResolver.resolve(record);
+                        ReceivedEvent event = KafkaEventHeaders.toEvent(record, scope);
+                        outstanding = new EventDeliveryImpl(record, event);
+                        return outstanding;
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        throw interrupted;
+                    } catch (Exception invalidEnvelope) {
+                        quarantineMalformedRecord(record, invalidEnvelope);
+                    }
                 }
             }
             if (System.nanoTime() >= deadline) return null;
@@ -125,14 +132,42 @@ public final class KafkaConsumerEventSource implements ConsumerEventSource, Auto
     private void resumeDueRetries() {
         long now = System.nanoTime();
         var iterator = delayedRetries.entrySet().iterator();
+        Set<TopicPartition> assignment = consumer.assignment();
         while (iterator.hasNext()) {
             var entry = iterator.next();
-            if (now >= entry.getValue().resumeAtNanos) {
+            if (!assignment.contains(entry.getKey())) {
+                // A rebalance revoked this partition. Its uncommitted offset will
+                // be redelivered on reassignment; the local delay cannot survive it.
+                iterator.remove();
+            } else if (now >= entry.getValue().resumeAtNanos) {
                 consumer.seek(entry.getKey(), entry.getValue().offset);
                 consumer.resume(Set.of(entry.getKey()));
                 iterator.remove();
             }
         }
+    }
+
+    /** Poison records without usable metadata are durably copied to the system DLQ. */
+    private void quarantineMalformedRecord(ConsumerRecord<String, byte[]> record, Exception failure)
+            throws Exception {
+        RecordHeaders headers = new RecordHeaders(record.headers());
+        KafkaEventHeaders.add(headers, KafkaEventHeaders.QUARANTINE_REASON, "invalid event envelope");
+        KafkaEventHeaders.add(headers, KafkaEventHeaders.QUARANTINE_FAILURE, failure.getClass().getName());
+        KafkaEventHeaders.add(headers, KafkaEventHeaders.ORIGINAL_TOPIC, record.topic());
+        KafkaEventHeaders.add(headers, KafkaEventHeaders.ORIGINAL_PARTITION, Integer.toString(record.partition()));
+        KafkaEventHeaders.add(headers, KafkaEventHeaders.ORIGINAL_OFFSET, Long.toString(record.offset()));
+        ProducerRecord<String, byte[]> deadLetter = new ProducerRecord<>(quarantineTopic, null,
+                record.key(), record.value(), headers);
+        try {
+            quarantineProducer.send(deadLetter).get(acknowledgementTimeout.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw interrupted;
+        } catch (Exception publishFailure) {
+            throw new IllegalStateException("malformed Kafka event could not be durably quarantined", publishFailure);
+        }
+        consumer.commitSync(Map.of(new TopicPartition(record.topic(), record.partition()),
+                new OffsetAndMetadata(record.offset() + 1)), acknowledgementTimeout);
     }
 
     private void assertOwnerThread() {
