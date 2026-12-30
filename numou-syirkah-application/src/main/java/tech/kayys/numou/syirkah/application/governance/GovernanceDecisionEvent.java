@@ -21,6 +21,16 @@ public record GovernanceDecisionEvent(
         Objects.requireNonNull(decisionId, "decisionId");
         nature = required(nature, "nature");
         result = required(result, "result");
+        if (!java.util.Set.of("OPINION", "RECOMMENDATION", "APPROVAL", "REJECTION", "BINDING_RESOLUTION").contains(nature))
+            throw new IllegalArgumentException("unsupported Governance decision nature: " + nature);
+        if (!java.util.Set.of("APPROVED", "REJECTED", "NO_QUORUM", "TIED").contains(result))
+            throw new IllegalArgumentException("unsupported Governance decision result: " + result);
+        if ("APPROVAL".equals(nature) && !"APPROVED".equals(result))
+            throw new IllegalArgumentException("APPROVAL decisions must have APPROVED result");
+        if ("REJECTION".equals(nature) && !"REJECTED".equals(result))
+            throw new IllegalArgumentException("REJECTION decisions must have REJECTED result");
+        if ("BINDING_RESOLUTION".equals(nature) && !"APPROVED".equals(result))
+            throw new IllegalArgumentException("BINDING_RESOLUTION decisions must have APPROVED result");
         outcomeCode = required(outcomeCode, "outcomeCode");
         rationale = required(rationale, "rationale");
         Objects.requireNonNull(decidedAt, "decidedAt");
