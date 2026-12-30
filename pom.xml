@@ -19,5 +19,7 @@
         <module>numou-syirkah-application</module>
         <module>numou-syirkah-persistence-jdbc</module>
         <module>numou-syirkah-messaging-testkit</module>
+        <module>numou-syirkah-messaging-kafka</module>
+        <module>numou-syirkah-messaging-runtime</module>
     </modules>
 </project>
