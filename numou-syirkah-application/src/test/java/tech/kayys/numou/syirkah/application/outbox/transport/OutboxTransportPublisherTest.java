@@ -64,6 +64,18 @@ class OutboxTransportPublisherTest {
         assertThrows(IllegalStateException.class, () -> adapter.publish(event()));
     }
 
+
+    @Test
+    void rejectsCodecMetadataThatConflictsWithTheDurableEnvelope() {
+        var adapter = new OutboxTransportPublisher(
+                envelope -> new EncodedEventMessage(envelope.eventId(), "wrong-tenant", envelope.companyId(),
+                        envelope.aggregateType(), envelope.aggregateId(), envelope.aggregateSequence(),
+                        envelope.occurredAt(), "application/json", envelope.eventType(),
+                        envelope.schemaVersion(), new byte[]{1}),
+                message -> fail("publisher must not be called"));
+        assertThrows(IllegalArgumentException.class, () -> adapter.publish(event()));
+    }
+
     @Test
     void encodedMessageDefensivelyCopiesBody() {
         byte[] source = new byte[]{1, 2};
