@@ -47,6 +47,21 @@ class GovernanceDecisionProjectionUseCaseTest {
     }
 
     @Test
+    void persistedApprovalEvidenceAuthorizesExactSnapshotAndDecision() {
+        MemoryStore store = new MemoryStore();
+        var useCase = useCase(store);
+        UUID decisionId = UUID.randomUUID();
+        useCase.project(event(UUID.randomUUID(), decisionId, "SYIRKAH_CALCULATION",
+                "calc-a", "SYIRKAH_CALCULATION_APPROVAL", "APPROVAL", "APPROVED", null));
+        var approval = new ApplyCalculationSnapshot.Approval(decisionId.toString(),
+                ApplyCalculationSnapshot.ApprovalState.APPROVED, "governance-reviewer", DECIDED,
+                snapshot.contentHash(), snapshot.shariaPolicyId(), snapshot.shariaPolicyVersion());
+
+        assertDoesNotThrow(() -> new PersistedCalculationApprovalPolicy(store)
+                .assertApprovedAndEligible(snapshot, approval, "operator", DECIDED.plusSeconds(60)));
+    }
+
+    @Test
     void duplicateEventIsIdempotent() {
         MemoryStore store = new MemoryStore();
         var useCase = useCase(store);
