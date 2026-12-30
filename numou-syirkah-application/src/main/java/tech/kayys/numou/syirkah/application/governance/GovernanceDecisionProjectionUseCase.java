@@ -40,8 +40,6 @@ public final class GovernanceDecisionProjectionUseCase {
             throw new ProjectionRejectedException("event subject does not match the resolved calculation");
         if (!snapshot.hasValidContentHash())
             throw new ProjectionRejectedException("authoritative calculation snapshot hash is invalid");
-        if (event.decidedAt().isBefore(snapshot.createdAt()))
-            throw new ProjectionRejectedException("Governance decision predates the calculation snapshot");
 
         CalculationApprovalEvidence.State state = state(event.nature(), event.result());
         String eventHash = digest(event.eventId().toString(), event.tenantId(), event.subjectType(),
