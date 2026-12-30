@@ -68,8 +68,7 @@ class JdbcCalculationSnapshotStoreIntegrationTest {
     @Test
     void storesAndRehydratesCompleteSnapshotAndDeduplicatesExactReplay() {
         var store = new JdbcCalculationSnapshotStore(application);
-        var snapshot = snapshot(TENANT, COMPANY, "calc-1", "a".repeat(64),
-                List.of("evidence:close", "evidence:bank"));
+        var snapshot = snapshot(TENANT, COMPANY, "calc-1", List.of("evidence:close", "evidence:bank"));
         assertEquals(CalculationSnapshotStore.StoreResult.STORED, store.store(snapshot));
         assertEquals(CalculationSnapshotStore.StoreResult.ALREADY_STORED, store.store(snapshot));
         var restored = store.find(TENANT, "calc-1").orElseThrow();
@@ -80,8 +79,8 @@ class JdbcCalculationSnapshotStoreIntegrationTest {
     @Test
     void rejectsCalculationIdentityReuseWithDifferentContent() {
         var store = new JdbcCalculationSnapshotStore(application);
-        store.store(snapshot(TENANT, COMPANY, "calc-conflict", "b".repeat(64), List.of("evidence:one")));
-        var changed = snapshot(TENANT, COMPANY, "calc-conflict", "c".repeat(64), List.of("evidence:two"));
+        store.store(snapshot(TENANT, COMPANY, "calc-conflict", List.of("evidence:one")));
+        var changed = snapshot(TENANT, COMPANY, "calc-conflict", List.of("evidence:two"));
         assertThrows(JdbcCalculationSnapshotStore.SnapshotIdentityConflictException.class,
                 () -> store.store(changed));
     }
@@ -89,12 +88,30 @@ class JdbcCalculationSnapshotStoreIntegrationTest {
     @Test
     void tenantRlsDoesNotExposeAnotherTenantsSnapshot() {
         var store = new JdbcCalculationSnapshotStore(application);
-        store.store(snapshot(TENANT, COMPANY, "calc-private", "d".repeat(64), List.of()));
+        store.store(snapshot(TENANT, COMPANY, "calc-private", List.of()));
         assertTrue(store.find("other-tenant", "calc-private").isEmpty());
     }
 
-    private static CalculationSnapshot snapshot(String tenant, String company, String id,
-                                                String ignoredHash, List<String> evidence) {
+    @Test
+    void snapshotRowsRejectUpdateAndDelete() throws SQLException {
+        var store = new JdbcCalculationSnapshotStore(application);
+        store.store(snapshot(TENANT, COMPANY, "calc-immutable", List.of()));
+        try (Connection connection = application.getConnection()) {
+            connection.setAutoCommit(false);
+            try (var scope = connection.prepareStatement(
+                    "SELECT set_config('app.tenant_id', ?, true), set_config('app.company_id', ?, true)")) {
+                scope.setString(1, TENANT); scope.setString(2, COMPANY); scope.execute();
+            }
+            try (Statement statement = connection.createStatement()) {
+                assertThrows(SQLException.class, () -> statement.executeUpdate(
+                        "DELETE FROM syirkah_calculation_snapshot WHERE calculation_id = 'calc-immutable'"));
+            } finally {
+                connection.rollback();
+            }
+        }
+    }
+
+    private static CalculationSnapshot snapshot(String tenant, String company, String id, List<String> evidence) {
         return CalculationSnapshot.create(tenant, company, id, "agreement-1", 3, "close-1",
                 LocalDate.parse("2026-12-01"), LocalDate.parse("2026-12-31"),
                 Instant.parse("2026-12-31T23:59:59Z"), "syirkah-allocation", "2.1",
