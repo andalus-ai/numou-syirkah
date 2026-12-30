@@ -53,6 +53,8 @@ public abstract class AbstractAcknowledgedMessagePublisherContractTest {
             assertThrows(Exception.class,
                     () -> fixture.publisher().publishAndAwaitAcknowledgement(message));
             fixture.publisher().publishAndAwaitAcknowledgement(message);
+            assertTrue(fixture.isAcknowledged(message.messageKey()),
+                    "the successful retry must eventually observe broker acknowledgement");
             assertEquals(List.of(message.messageKey(), message.messageKey()),
                     fixture.acceptedMessageKeys(),
                     "retry must preserve the durable event ID as the broker message key");
