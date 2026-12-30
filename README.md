@@ -2,7 +2,7 @@
 
 Numou Syirkah is the domain capability for Sharia-specific partnership agreements and their economic lifecycle. It is designed for use by Syirkah Preneur, Syirkah.com / BOSS and other Numou consumers without imposing Syirkah semantics on conventional business capabilities.
 
-**Current state:** executable framework-neutral domain/application foundation with a PostgreSQL JDBC transaction adapter. The adapter serializes tenant/company/idempotency-key requests using transaction-scoped PostgreSQL advisory locks, performs idempotency lookup after acquiring the lock, and persists movements, application, idempotency and outbox on one connection. PostgreSQL Testcontainers coverage now exercises concurrent replay, conflicting key reuse, transaction rollback and tenant/company RLS isolation. Outbox dispatch, production evidence-reader wiring and runtime database-role hardening remain outstanding. CI evidence for this branch is pending.
+**Current state:** executable framework-neutral domain/application foundation with a PostgreSQL JDBC transaction adapter. The adapter serializes tenant/company/idempotency-key requests using transaction-scoped PostgreSQL advisory locks, performs idempotency lookup after acquiring the lock, and persists movements, application, idempotency and outbox on one connection. PostgreSQL Testcontainers coverage exercises concurrent replay, conflicting key reuse, transaction rollback and tenant/company RLS isolation. Durable outbox dispatch, consumer inbox processing, broker-neutral worker lifecycles, Kafka provider adapters and an optional Kafka/PostgreSQL runtime composition are now present. Production evidence-reader wiring and runtime database-role hardening remain deployment/integration work; CI evidence for each active PR is tracked separately.
 
 ## Current modules
 
@@ -11,6 +11,7 @@ Numou Syirkah is the domain capability for Sharia-specific partnership agreement
 - `numou-syirkah-persistence-jdbc`: PostgreSQL JDBC transaction adapter, schema migrations, transaction-bound evidence-reader SPI and PostgreSQL Testcontainers integration tests.
 - `numou-syirkah-messaging-testkit`: reusable JUnit 5 producer/consumer adapter conformance suites.
 - `numou-syirkah-messaging-kafka`: optional Apache Kafka producer/consumer adapter with manual offset acknowledgement and DLQ routing.
+- `numou-syirkah-messaging-runtime`: optional production composition for Kafka, PostgreSQL outbox/inbox and worker lifecycles.
 
 The `TransactionPort` contract requires idempotency serialization/lookup, agreement/approval reads, movement writes, application persistence and outbox enqueueing to share one durable transaction. The JDBC adapter acquires a transaction-scoped advisory lock before idempotency lookup and exposes a `TransactionalEvidenceReader` SPI receiving the same connection; the composition layer supplies tenant-scoped locking/version checks.
 
