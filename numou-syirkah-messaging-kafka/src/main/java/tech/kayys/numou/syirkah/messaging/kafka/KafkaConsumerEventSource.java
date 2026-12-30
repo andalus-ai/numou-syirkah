@@ -77,6 +77,8 @@ public final class KafkaConsumerEventSource implements ConsumerEventSource, Auto
         cp.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class.getName());
         cp.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, ByteArrayDeserializer.class.getName());
         cp.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, "false");
+        cp.put(ConsumerConfig.ENABLE_AUTO_OFFSET_STORE_CONFIG, "false");
+        cp.put(ConsumerConfig.MAX_POLL_RECORDS_CONFIG, "1");
         cp.put(ConsumerConfig.ISOLATION_LEVEL_CONFIG, "read_committed");
 
         Properties pp = new Properties();
