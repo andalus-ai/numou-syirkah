@@ -15,7 +15,11 @@ import java.util.concurrent.TimeUnit;
 import org.apache.kafka.clients.admin.AdminClient;
 import org.apache.kafka.clients.admin.AdminClientConfig;
 import org.apache.kafka.clients.admin.NewTopic;
+import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.clients.producer.ProducerConfig;
+import org.apache.kafka.common.serialization.ByteArrayDeserializer;
+import org.apache.kafka.common.serialization.StringDeserializer;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -58,9 +62,40 @@ class KafkaMessagingAdapterIntegrationTest extends AbstractAcknowledgedMessagePu
         EncodedEventMessage message = new EncodedEventMessage("evt-1", "application/json", "TestEvent", 1, body)
                 .withEnvelope(envelope);
         adapter.publishAndAwaitAcknowledgement(message);
-        assertTrue(message.hasCompleteEventMetadata());
-        assertArrayEquals(body, message.body());
         adapter.close();
+
+        Properties consumerProperties = new Properties();
+        consumerProperties.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, KAFKA.getBootstrapServers());
+        consumerProperties.put(ConsumerConfig.GROUP_ID_CONFIG, "metadata-reader-" + UUID.randomUUID());
+        consumerProperties.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+        consumerProperties.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class.getName());
+        consumerProperties.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, ByteArrayDeserializer.class.getName());
+        try (KafkaConsumer<String, byte[]> consumer = new KafkaConsumer<>(consumerProperties)) {
+            consumer.subscribe(List.of(topic));
+            var records = consumer.poll(Duration.ofSeconds(10));
+            var record = records.iterator().next();
+            assertEquals("evt-1", record.key());
+            assertArrayEquals(body, record.value());
+            assertEquals("tenant-1", KafkaEventHeaders.required(record, KafkaEventHeaders.TENANT_ID));
+            assertEquals("company-1", KafkaEventHeaders.required(record, KafkaEventHeaders.COMPANY_ID));
+            assertEquals("TestAggregate", KafkaEventHeaders.required(record, KafkaEventHeaders.AGGREGATE_TYPE));
+            assertEquals("aggregate-1", KafkaEventHeaders.required(record, KafkaEventHeaders.AGGREGATE_ID));
+            assertEquals("1", KafkaEventHeaders.required(record, KafkaEventHeaders.AGGREGATE_SEQUENCE));
+        }
+    }
+
+    @Test
+    void brokerRejectionIsPropagatedAsPublishFailure() throws Exception {
+        var adapter = KafkaAcknowledgedMessagePublisher.create(
+                producerProperties(), "invalid topic name", Duration.ofSeconds(10));
+        try {
+            EncodedEventMessage message = new EncodedEventMessage("evt-invalid", "tenant-1", "company-1",
+                    "TestAggregate", "aggregate-1", 1, Instant.parse("2026-12-30T00:00:00Z"),
+                    "application/json", "TestEvent", 1, new byte[]{1});
+            assertThrows(Exception.class, () -> adapter.publishAndAwaitAcknowledgement(message));
+        } finally {
+            adapter.close();
+        }
     }
 
     private static Properties producerProperties() {
