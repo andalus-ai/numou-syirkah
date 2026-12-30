@@ -62,18 +62,15 @@ ALTER TABLE syirkah_calculation_snapshot_allocation ENABLE ROW LEVEL SECURITY;
 ALTER TABLE syirkah_calculation_snapshot_evidence ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY syirkah_calculation_snapshot_scope ON syirkah_calculation_snapshot
- USING (tenant_id = current_setting('app.tenant_id', true)
-    AND company_id = current_setting('app.company_id', true))
+ USING (tenant_id = current_setting('app.tenant_id', true))
  WITH CHECK (tenant_id = current_setting('app.tenant_id', true)
     AND company_id = current_setting('app.company_id', true));
 CREATE POLICY syirkah_calculation_snapshot_allocation_scope ON syirkah_calculation_snapshot_allocation
- USING (tenant_id = current_setting('app.tenant_id', true)
-    AND company_id = current_setting('app.company_id', true))
+ USING (tenant_id = current_setting('app.tenant_id', true))
  WITH CHECK (tenant_id = current_setting('app.tenant_id', true)
     AND company_id = current_setting('app.company_id', true));
 CREATE POLICY syirkah_calculation_snapshot_evidence_scope ON syirkah_calculation_snapshot_evidence
- USING (tenant_id = current_setting('app.tenant_id', true)
-    AND company_id = current_setting('app.company_id', true))
+ USING (tenant_id = current_setting('app.tenant_id', true))
  WITH CHECK (tenant_id = current_setting('app.tenant_id', true)
     AND company_id = current_setting('app.company_id', true));
 
