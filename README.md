@@ -8,7 +8,9 @@ Numou Syirkah is the domain capability for Sharia-specific partnership agreement
 
 - `numou-syirkah-domain`: immutable calculation artifact, deterministic content hashing and allocation invariants.
 - `numou-syirkah-application`: application command/port and `ApplyCalculationSnapshotService`, orchestrating trusted context, transaction-bound agreement/approval verification, party membership, idempotency, partner movements, application record and outbox event.
-- `numou-syirkah-persistence-jdbc`: PostgreSQL JDBC transaction adapter, schema migrations, transaction-bound evidence-reader SPI and PostgreSQL Testcontainers integration tests; production wiring and outbox dispatch remain outstanding.
+- `numou-syirkah-persistence-jdbc`: PostgreSQL JDBC transaction adapter, schema migrations, transaction-bound evidence-reader SPI and PostgreSQL Testcontainers integration tests.
+- `numou-syirkah-messaging-testkit`: reusable JUnit 5 producer/consumer adapter conformance suites.
+- `numou-syirkah-messaging-kafka`: optional Apache Kafka producer/consumer adapter with manual offset acknowledgement and DLQ routing.
 
 The `TransactionPort` contract requires idempotency serialization/lookup, agreement/approval reads, movement writes, application persistence and outbox enqueueing to share one durable transaction. The JDBC adapter acquires a transaction-scoped advisory lock before idempotency lookup and exposes a `TransactionalEvidenceReader` SPI receiving the same connection; the composition layer supplies tenant-scoped locking/version checks.
 
