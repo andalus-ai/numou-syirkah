@@ -81,7 +81,7 @@ public final class JdbcCalculationApprovalEvidenceStore implements CalculationAp
         required(approvalId, "approvalId");
         required(revocationId, "revocationId");
         required(revokedBy, "revokedBy");
-        revokedAt = Objects.requireNonNull(revokedAt, "revokedAt").truncatedTo(ChronoUnit.MICROS);
+        Instant normalizedRevokedAt = Objects.requireNonNull(revokedAt, "revokedAt").truncatedTo(ChronoUnit.MICROS);
         required(reason, "reason");
         inTransaction(tenantId, companyId, connection -> {
             // Serialize revocation against materialization's FOR UPDATE lock.
@@ -108,7 +108,7 @@ public final class JdbcCalculationApprovalEvidenceStore implements CalculationAp
                 statement.setString(3, approvalId);
                 statement.setString(4, revocationId);
                 statement.setString(5, revokedBy);
-                statement.setTimestamp(6, Timestamp.from(revokedAt));
+                statement.setTimestamp(6, Timestamp.from(normalizedRevokedAt));
                 statement.setString(7, reason);
                 statement.executeUpdate();
             }
@@ -123,7 +123,7 @@ public final class JdbcCalculationApprovalEvidenceStore implements CalculationAp
                 try (ResultSet rows = statement.executeQuery()) {
                     if (!rows.next() || !revocationId.equals(rows.getString(1))
                             || !revokedBy.equals(rows.getString(2))
-                            || !revokedAt.equals(rows.getTimestamp(3).toInstant())
+                            || !normalizedRevokedAt.equals(rows.getTimestamp(3).toInstant())
                             || !reason.equals(rows.getString(4))) {
                         throw new ApprovalEvidenceConflictException(
                                 "approval already has different immutable revocation evidence");
