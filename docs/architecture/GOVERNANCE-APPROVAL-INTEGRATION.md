@@ -60,13 +60,26 @@ This module intentionally does not bind to Kafka, AMQP, cloud queues or a broker
 
 At-least-once delivery is safe because the evidence store deduplicates the stable event ID atomically with its projection. Governance outbox publication is not proof of Syirkah projection, approval eligibility, ledger materialization, Finance posting or cash settlement.
 
-## Remaining deployment wiring
+## JDBC composition
+
+`SyirkahGovernanceJdbcIntegration` is the framework-neutral composition root for the PostgreSQL integration. Given the deployment's configured `DataSource`, it wires:
+- `JdbcCalculationSnapshotStore` as both the immutable snapshot writer and authoritative lookup port;
+- `JdbcCalculationApprovalEvidenceStore` as the durable decision journal/current-head store;
+- `JacksonGovernanceDecisionEventDecoder` and `GovernanceDecisionConsumer`;
+- `GovernanceDecisionDeliveryAdapter`;
+- `PersistedCalculationApprovalPolicy` for calculation materialization.
+
+Call `storeFinalizedCalculation(snapshot)` before opening a Governance case. The method rejects an invalid snapshot hash and accepts an exact idempotent replay; the underlying store rejects conflicting immutable content. The same snapshot store instance is used by the decision projection, avoiding mismatched write/read repositories. The returned approval policy can be injected into `MaterializeCalculationSnapshotUseCase`.
+
+This composition class does not create Governance cases, select a broker, provide trusted actor context, or configure Finance posting. Those remain explicit application/deployment responsibilities.
+
+## Runtime delivery sequence
 
 The runtime composition must:
-1. persist the finalized calculation snapshot through `CalculationSnapshotStore` before opening a Governance case;
-2. provide that store as the authoritative `CalculationSnapshotLookupPort` to the projection use case;
-3. construct the strict v1 decoder and consumer;
-4. bind the delivery adapter to the selected broker and acknowledge only after `deliver` returns;
+1. persist the finalized calculation snapshot through `storeFinalizedCalculation` before opening a Governance case;
+2. publish the Governance outbox event to the selected broker using the Governance outbox lease/at-least-once contract;
+3. deliver the broker envelope through `deliveryAdapter().deliver(...)`;
+4. acknowledge the broker message only through the callback supplied to `deliver`, after the projection commits;
 5. monitor retries and dead-letter outcomes without converting poison messages into successful acknowledgements.
 
 The adapter's successful return means Governance decision evidence has been projected. It does not mean a calculation has been materialized into the partner ledger, posted to Finance, or paid.
