@@ -19,12 +19,7 @@ import java.util.concurrent.TimeUnit;
 import org.apache.kafka.clients.admin.AdminClient;
 import org.apache.kafka.clients.admin.AdminClientConfig;
 import org.apache.kafka.clients.admin.NewTopic;
-import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.ProducerConfig;
-import org.apache.kafka.clients.producer.ProducerRecord;
-import org.apache.kafka.common.header.internals.RecordHeaders;
-import org.apache.kafka.common.serialization.ByteArraySerializer;
-import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.postgresql.ds.PGSimpleDataSource;
@@ -101,6 +96,27 @@ class KafkaPostgresRuntimeEndToEndIntegrationTest {
                         CONSTRAINT ck_outbox_lease CHECK ((delivery_state = 'IN_FLIGHT') =
                             (claimed_by IS NOT NULL AND lease_token IS NOT NULL AND lease_until IS NOT NULL))
                     )
+                    """);
+            // Simulate broker acceptance followed by a transient PostgreSQL outbox-ack failure.
+            // The first PUBLISHED transition rolls back; the dispatcher schedules the same event for retry.
+            sql.execute("""
+                    CREATE FUNCTION fail_first_outbox_ack() RETURNS trigger
+                    LANGUAGE plpgsql AS $
+                    BEGIN
+                        IF OLD.event_id = 'event-runtime-e2e'
+                           AND OLD.delivery_state = 'IN_FLIGHT'
+                           AND NEW.delivery_state = 'PUBLISHED'
+                           AND OLD.attempts = 1 THEN
+                            RAISE EXCEPTION 'simulated database acknowledgement failure after broker publish';
+                        END IF;
+                        RETURN NEW;
+                    END;
+                    $
+                    """);
+            sql.execute("""
+                    CREATE TRIGGER fail_first_outbox_ack_trigger
+                    BEFORE UPDATE ON syirkah_outbox
+                    FOR EACH ROW EXECUTE FUNCTION fail_first_outbox_ack()
                     """);
             sql.execute("""
                     CREATE TABLE syirkah_inbox (
@@ -210,54 +226,20 @@ class KafkaPostgresRuntimeEndToEndIntegrationTest {
                 }, trustedResolver, Clock.systemUTC(), null, null)) {
             runtime.start();
             await(() -> "PUBLISHED".equals(outboxState(EVENT_ID))
+                    && outboxAttempts(EVENT_ID) >= 2
                     && countForScope("syirkah_inbox", TENANT, COMPANY) == 1
-                    && countForScope("consumer_effect", TENANT, COMPANY) == 1,
-                    Duration.ofSeconds(40), "outbox publication and transactional consumer effect");
+                    && countForScope("consumer_effect", TENANT, COMPANY) == 1
+                    && committedOffset(groupId) >= 2,
+                    Duration.ofSeconds(45), "ambiguous broker acknowledgement, outbox retry and inbox deduplication");
 
             assertEquals("PENDING", outboxState("foreign-event-not-claimable"),
                     "the scoped outbox worker must not claim another tenant's event");
-
-            publishDuplicateKafkaRecord();
-            await(() -> committedOffset(groupId) >= 2,
-                    Duration.ofSeconds(30), "consumer acknowledgement of duplicate delivery");
-
+            assertEquals(2, outboxAttempts(EVENT_ID),
+                    "the simulated first database acknowledgement failure must cause one republish");
             assertEquals(1, countForScope("syirkah_inbox", TENANT, COMPANY));
             assertEquals(1, countForScope("consumer_effect", TENANT, COMPANY),
                     "duplicate Kafka delivery must not repeat the transactional business effect");
             assertEquals("PUBLISHED", outboxState(EVENT_ID));
-        }
-    }
-
-    private static void publishDuplicateKafkaRecord() throws Exception {
-        Properties properties = new Properties();
-        properties.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, KAFKA.getBootstrapServers());
-        properties.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class.getName());
-        properties.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, ByteArraySerializer.class.getName());
-        try (KafkaProducer<String, byte[]> producer = new KafkaProducer<>(properties)) {
-            RecordHeaders headers = new RecordHeaders();
-            header(headers, "numou-content-type", "application/json");
-            header(headers, "numou-event-type", EVENT_TYPE);
-            header(headers, "numou-schema-version", "1");
-            header(headers, "numou-tenant-id", TENANT);
-            header(headers, "numou-company-id", COMPANY);
-            header(headers, "numou-aggregate-type", AGGREGATE_TYPE);
-            header(headers, "numou-aggregate-id", AGGREGATE_ID);
-            header(headers, "numou-aggregate-sequence", "1");
-            header(headers, "numou-occurred-at", OCCURRED_AT.toString());
-            producer.send(new ProducerRecord<>(topic, null, EVENT_ID, BODY, headers)).get(15, TimeUnit.SECONDS);
-        }
-    }
-
-    private static void header(RecordHeaders headers, String name, String value) {
-        headers.add(name, value.getBytes(StandardCharsets.UTF_8));
-    }
-
-    private static long committedOffset(String group) throws Exception {
-        try (AdminClient admin = AdminClient.create(Map.of(
-                AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, KAFKA.getBootstrapServers()))) {
-            var offsets = admin.listConsumerGroupOffsets(group)
-                    .partitionsToOffsetAndMetadata().get(5, TimeUnit.SECONDS);
-            return offsets.values().stream().mapToLong(value -> value.offset()).max().orElse(0);
         }
     }
 
@@ -300,6 +282,16 @@ class KafkaPostgresRuntimeEndToEndIntegrationTest {
             query.setString(1, eventId);
             try (ResultSet rows = query.executeQuery()) {
                 return rows.next() ? rows.getString(1) : null;
+            }
+        }
+    }
+
+    private static int outboxAttempts(String eventId) throws Exception {
+        try (Connection connection = adminConnection(); PreparedStatement query = connection.prepareStatement(
+                "SELECT attempts FROM syirkah_outbox WHERE event_id = ?")) {
+            query.setString(1, eventId);
+            try (ResultSet rows = query.executeQuery()) {
+                return rows.next() ? rows.getInt(1) : 0;
             }
         }
     }
