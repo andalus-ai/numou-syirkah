@@ -48,7 +48,9 @@ public final class GovernanceDecisionProjectionUseCase {
                 event.decidedAt().toString(), Integer.toString(event.decisionRevision()),
                 Objects.toString(event.supersedesDecisionId(), ""),
                 Objects.toString(event.supersessionReason(), ""), event.recordedBy(),
-                event.occurredAt().toString(), event.correlationId(), snapshot.contentHash(),\n                snapshot.agreementId(), Integer.toString(snapshot.agreementRevision()),\n                snapshot.shariaPolicyId(), snapshot.shariaPolicyVersion());
+                event.occurredAt().toString(), event.correlationId(), snapshot.contentHash(),
+                snapshot.agreementId(), Integer.toString(snapshot.agreementRevision()),
+                snapshot.shariaPolicyId(), snapshot.shariaPolicyVersion());
         CalculationApprovalEvidence evidence = new CalculationApprovalEvidence(
                 event.eventId(), event.decisionId(), snapshot.tenantId(), snapshot.companyId(),
                 snapshot.calculationId(), snapshot.contentHash(), snapshot.agreementId(),
