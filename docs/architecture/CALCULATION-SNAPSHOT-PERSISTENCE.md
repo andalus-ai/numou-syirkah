@@ -9,11 +9,11 @@ The JDBC adapter stores the snapshot header, allocation lines and evidence refer
 ## Write and replay semantics
 
 - CalculationSnapshotStore.store accepts only snapshots whose canonical SHA-256 hash verifies before persistence.
-- Identity is (tenant_id, company_id, calculation_id).
+- Identity is tenant-scoped: (tenant_id, calculation_id). The company ID is an immutable attribute of that identity, not a namespace that permits the same calculation ID to resolve to different companies. This matches the tenant-scoped Governance lookup contract.
 - The first insert writes header, all allocation lines and ordered evidence references in one database transaction.
-- A replay of the same identity and hash returns ALREADY_STORED.
-- Reusing the same identity with different content fails with SnapshotIdentityConflictException.
-- A transaction-scoped advisory lock serializes competing first writes. Database primary keys remain the final concurrency guard.
+- A replay of the same tenant, calculation ID, company and hash returns ALREADY_STORED.
+- Reusing a tenant-scoped calculation ID with a different company or content fails with SnapshotIdentityConflictException.
+- A transaction-scoped advisory lock serializes competing writes by tenant and calculation ID. The database enforces UNIQUE (tenant_id, calculation_id) as the final concurrency guard.
 - Snapshot rows and their allocation/evidence children reject UPDATE and DELETE. Corrections must create a new calculation identity; never mutate a previously approved calculation.
 
 ## Read and tenant scope
