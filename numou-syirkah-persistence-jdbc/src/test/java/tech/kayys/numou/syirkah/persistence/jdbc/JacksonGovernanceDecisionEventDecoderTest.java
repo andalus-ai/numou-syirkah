@@ -51,7 +51,7 @@ class JacksonGovernanceDecisionEventDecoderTest {
                 "\"correlationId\":\"corr-1\",\"unexpected\":true");
         assertThrows(JacksonGovernanceDecisionEventDecoder.InvalidGovernancePayloadException.class,
                 () -> decoder.decodeV1(unknown.getBytes(StandardCharsets.UTF_8)));
-        String missing = payload().replace(",\"caseId\":\"" + caseId() + "\"", "");
+        String missing = payload().replace("\"caseId\":\"" + caseId() + "\",", "");
         assertThrows(JacksonGovernanceDecisionEventDecoder.InvalidGovernancePayloadException.class,
                 () -> decoder.decodeV1(missing.getBytes(StandardCharsets.UTF_8)));
     }
