@@ -37,6 +37,13 @@ class OutboxTransportPublisherTest {
         assertEquals(2, encoded.get().schemaVersion());
         assertEquals(2, encoded.get().deliveryAttempt());
         assertEquals("evt-1", sent.get().messageKey());
+        assertEquals("tenant-1", sent.get().tenantId());
+        assertEquals("company-1", sent.get().companyId());
+        assertEquals("SyirkahArrangement", sent.get().aggregateType());
+        assertEquals("arr-1", sent.get().aggregateId());
+        assertEquals(3, sent.get().aggregateSequence());
+        assertEquals(Instant.parse("2026-01-01T00:00:00Z"), sent.get().occurredAt());
+        assertTrue(sent.get().hasCompleteEventMetadata());
     }
 
     @Test
