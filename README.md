@@ -2,7 +2,7 @@
 
 Numou Syirkah is the domain capability for Sharia-specific partnership agreements and their economic lifecycle. It is designed for use by Syirkah Preneur, Syirkah.com / BOSS and other Numou consumers without imposing Syirkah semantics on conventional business capabilities.
 
-**Current state:** executable framework-neutral domain/application foundation with a PostgreSQL JDBC transaction adapter. The adapter serializes tenant/company/idempotency-key requests using transaction-scoped PostgreSQL advisory locks, performs idempotency lookup after acquiring the lock, and persists movements, application, idempotency and outbox on one connection. PostgreSQL Testcontainers coverage now exercises concurrent replay, conflicting key reuse, transaction rollback and tenant/company RLS isolation. Outbox dispatch, production evidence-reader wiring and runtime database-role hardening remain outstanding. CI evidence for this branch is pending.
+**Current state:** executable framework-neutral domain/application foundation with a PostgreSQL JDBC transaction adapter. The adapter serializes tenant/company/idempotency-key requests using transaction-scoped PostgreSQL advisory locks, performs idempotency lookup after acquiring the lock, and persists movements, application, idempotency and outbox on one connection. PostgreSQL Testcontainers coverage exercises concurrent replay, conflicting key reuse, transaction rollback and tenant/company RLS isolation. Durable outbox dispatch, consumer inbox processing, broker-neutral worker lifecycles, Kafka provider adapters and an optional Kafka/PostgreSQL runtime composition are now present. Production evidence-reader wiring and runtime database-role hardening remain deployment/integration work; CI evidence for each active PR is tracked separately.
 
 ## Current modules
 
@@ -11,6 +11,7 @@ Numou Syirkah is the domain capability for Sharia-specific partnership agreement
 - `numou-syirkah-persistence-jdbc`: PostgreSQL JDBC transaction adapter, schema migrations, transaction-bound evidence-reader SPI and PostgreSQL Testcontainers integration tests.
 - `numou-syirkah-messaging-testkit`: reusable JUnit 5 producer/consumer adapter conformance suites.
 - `numou-syirkah-messaging-kafka`: optional Apache Kafka producer/consumer adapter with manual offset acknowledgement and DLQ routing.
+- `numou-syirkah-messaging-runtime`: optional production composition for Kafka, PostgreSQL outbox/inbox and worker lifecycles.
 
 The `TransactionPort` contract requires idempotency serialization/lookup, agreement/approval reads, movement writes, application persistence and outbox enqueueing to share one durable transaction. The JDBC adapter acquires a transaction-scoped advisory lock before idempotency lookup and exposes a `TransactionalEvidenceReader` SPI receiving the same connection; the composition layer supplies tenant-scoped locking/version checks.
 
@@ -55,54 +56,32 @@ Syirkah does not own:
 5. Read [JDBC Transaction Adapter](docs/architecture/JDBC-TRANSACTION-ADAPTER.md) and [PostgreSQL Persistence Baseline](docs/architecture/POSTGRESQL-PERSISTENCE-BASELINE.md).
 6. Do not copy the two Finance source implementations unchanged or delete their source modules before migration acceptance.
 
-
 ## Durable event delivery
 
-The JDBC persistence adapter includes a broker-neutral outbox dispatcher and
-consumer inbox. Calculation application writes the event to the outbox in the
-same transaction as the application and partner movements. Workers claim
-tenant/company-scoped batches using PostgreSQL `FOR UPDATE SKIP LOCKED`,
-lease tokens and aggregate-sequence ordering. Expired leases can be reclaimed;
-stale workers cannot acknowledge a reclaimed lease.
+The JDBC persistence adapter includes a broker-neutral outbox dispatcher and consumer inbox. Calculation application writes the event to the outbox in the same transaction as the application and partner movements. Workers claim tenant/company-scoped batches using PostgreSQL `FOR UPDATE SKIP LOCKED`, lease tokens and aggregate-sequence ordering. Expired leases can be reclaimed; stale workers cannot acknowledge a reclaimed lease.
 
-The dispatcher publishes through an application-owned publisher port and then
-acknowledges delivery. This is **at-least-once** delivery: a process crash after
-broker acknowledgement but before database acknowledgement can cause a
-republish. Consumers should use `JdbcInboxPort.processOnce` and execute their
-durable effects on the supplied connection so inbox deduplication and those
-effects commit atomically.
+The dispatcher publishes through an application-owned publisher port and then acknowledges delivery. This is **at-least-once** delivery: a process crash after broker acknowledgement but before database acknowledgement can cause a republish. Consumers should use `JdbcInboxPort.processOnce` and execute their durable effects on the supplied connection so inbox deduplication and those effects commit atomically.
 
-Migration `V003__syirkah_outbox_delivery.sql` adds retry scheduling, delivery
-states, lease metadata, dead-letter state and the tenant-scoped inbox. A dead
-event blocks later events for the same aggregate sequence until an operator
-resolves/replays it; this preserves per-aggregate ordering.
-
+Migration `V003__syirkah_outbox_delivery.sql` adds retry scheduling, delivery states, lease metadata, dead-letter state and the tenant-scoped inbox. A dead event blocks later events for the same aggregate sequence until an operator resolves/replays it; this preserves per-aggregate ordering.
 
 ## Outbox worker runtime
 
-The application module includes a JDK-only `OutboxWorker` lifecycle for
-fixed-delay polling, graceful shutdown, non-overlapping cycles and a health
-snapshot. `OutboxWorkerObserver` provides a broker/framework-neutral seam for
-metrics and tracing adapters. The deployment layer supplies the broker
-publisher, tenant/company-scoped configuration and telemetry implementation.
-See [Outbox Worker Runtime and Operations](docs/architecture/OUTBOX-WORKER-RUNTIME.md)
-for configuration, alerting and low-cardinality metric guidance.
-
+The application module includes a JDK-only `OutboxWorker` lifecycle for fixed-delay polling, graceful shutdown, non-overlapping cycles and a health snapshot. `OutboxWorkerObserver` provides a broker/framework-neutral seam for metrics and tracing adapters. The deployment layer supplies the broker publisher, tenant/company-scoped configuration and telemetry implementation. See [Outbox Worker Runtime and Operations](docs/architecture/OUTBOX-WORKER-RUNTIME.md) for configuration, alerting and low-cardinality metric guidance.
 
 ## Versioned event transport
 
 The application layer now defines an explicit event envelope, schema-aware codec SPI and acknowledged-message publisher boundary. Provider implementations select their own broker and serialization format; the durable event ID remains the message key across retries. See [Versioned Event Transport Contract](docs/architecture/VERSIONED-EVENT-TRANSPORT-CONTRACT.md).
 
-
 Consumer integrations can validate incoming event type, writer schema version, content type and payload using the explicit `EventSchemaRegistry` before invoking the transactional inbox. Older writer versions are accepted only when individually registered. See [Versioned Event Transport Contract](docs/architecture/VERSIONED-EVENT-TRANSPORT-CONTRACT.md).
-
 
 The broker-neutral consumer runtime provides lifecycle management, schema validation, inbox-aware processing, retry classification, durable quarantine boundaries and health/observer hooks. See [Consumer Runtime and Failure Recovery](docs/architecture/CONSUMER-RUNTIME-AND-FAILURE-RECOVERY.md).
 
-
 The JDBC persistence adapter composes consumer processing with the transactional inbox so deduplication and business writes share one PostgreSQL transaction. See [Consumer Runtime and Failure Recovery](docs/architecture/CONSUMER-RUNTIME-AND-FAILURE-RECOVERY.md).
-
 
 ## Apache Kafka adapter
 
 The optional `numou-syirkah-messaging-kafka` module provides acknowledged Kafka publishing, manual-commit consumer delivery, retry and dead-letter routing. It is isolated from domain/application dependencies. See [Kafka Messaging Adapter](docs/architecture/KAFKA-MESSAGING-ADAPTER.md) and the [adapter module README](numou-syirkah-messaging-kafka/README.md).
+
+## Kafka production runtime
+
+The optional `numou-syirkah-messaging-runtime` module composes the Kafka provider with PostgreSQL outbox and transactional inbox adapters. It owns producer and consumer lifecycle, per-tenant/company worker configuration, shutdown ordering and health snapshots. See [Kafka Production Runtime Composition](docs/architecture/KAFKA-PRODUCTION-RUNTIME.md) and the [runtime module README](numou-syirkah-messaging-runtime/README.md).
