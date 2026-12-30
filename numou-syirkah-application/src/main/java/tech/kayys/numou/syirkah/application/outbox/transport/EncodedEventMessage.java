@@ -53,6 +53,17 @@ public final class EncodedEventMessage {
                 || schemaVersion != envelope.schemaVersion()) {
             throw new IllegalArgumentException("message identity and schema must match the event envelope");
         }
+        boolean hasAnyMetadata = tenantId != null || companyId != null || aggregateType != null
+                || aggregateId != null || aggregateSequence > 0 || occurredAt != null;
+        if (hasAnyMetadata && (!hasCompleteEventMetadata()
+                || !tenantId.equals(envelope.tenantId())
+                || !companyId.equals(envelope.companyId())
+                || !aggregateType.equals(envelope.aggregateType())
+                || !aggregateId.equals(envelope.aggregateId())
+                || aggregateSequence != envelope.aggregateSequence()
+                || !occurredAt.equals(envelope.occurredAt()))) {
+            throw new IllegalArgumentException("encoded message metadata must match the durable event envelope");
+        }
         return new EncodedEventMessage(messageKey, envelope.tenantId(), envelope.companyId(),
                 envelope.aggregateType(), envelope.aggregateId(), envelope.aggregateSequence(),
                 envelope.occurredAt(), contentType, eventType, schemaVersion, body);
