@@ -50,6 +50,16 @@ class KafkaConsumerEventSourceContractTest extends AbstractConsumerEventSourceCo
         return new KafkaBrokerFixture(topic, dlq, group);
     }
 
+    @Test
+    void malformedEnvelopeIsQuarantinedInsteadOfPoisoningThePartition() throws Exception {
+        try (BrokerFixture fixture = createFixture()) {
+            KafkaBrokerFixture kafkaFixture = (KafkaBrokerFixture) fixture;
+            kafkaFixture.enqueueMalformed("malformed-event");
+            assertNull(fixture.source().receive(Duration.ofSeconds(5)));
+            assertTrue(fixture.isQuarantined("malformed-event"));
+        }
+    }
+
     private static Properties producerProperties() {
         Properties p = new Properties();
         p.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, KAFKA.getBootstrapServers());
@@ -86,6 +96,11 @@ class KafkaConsumerEventSourceContractTest extends AbstractConsumerEventSourceCo
             KafkaEventHeaders.add(headers, KafkaEventHeaders.AGGREGATE_SEQUENCE, Long.toString(event.aggregateSequence()));
             KafkaEventHeaders.add(headers, KafkaEventHeaders.OCCURRED_AT, event.occurredAt().toString());
             producer.send(new ProducerRecord<>(topic, null, event.eventId(), event.body(), headers))
+                    .get(10, TimeUnit.SECONDS);
+        }
+
+        void enqueueMalformed(String eventId) throws Exception {
+            producer.send(new ProducerRecord<>(topic, eventId, new byte[]{1, 2, 3}))
                     .get(10, TimeUnit.SECONDS);
         }
 
