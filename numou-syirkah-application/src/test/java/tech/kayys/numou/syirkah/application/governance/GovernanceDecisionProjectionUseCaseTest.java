@@ -103,6 +103,24 @@ class GovernanceDecisionProjectionUseCaseTest {
                         "calc-a", "OTHER_DECISION", "APPROVAL", "APPROVED", null)));
     }
 
+    @Test
+    void consumerChecksTransportIdentityBeforeProjection() throws Exception {
+        MemoryStore store = new MemoryStore();
+        var event = event(UUID.randomUUID(), UUID.randomUUID(), "SYIRKAH_CALCULATION",
+                "calc-a", "SYIRKAH_CALCULATION_APPROVAL", "APPROVAL", "APPROVED", null);
+        var consumer = new GovernanceDecisionConsumer(payload -> event, useCase(store));
+
+        var result = consumer.onMessage(GovernanceDecisionConsumer.EVENT_TYPE,
+                GovernanceDecisionConsumer.SCHEMA_VERSION, event.eventId().toString(),
+                event.tenantId(), new byte[] {1});
+
+        assertInstanceOf(GovernanceDecisionProjectionUseCase.Applied.class, result);
+        assertThrows(GovernanceDecisionConsumer.GovernanceEventEnvelopeMismatchException.class,
+                () -> consumer.onMessage(GovernanceDecisionConsumer.EVENT_TYPE,
+                        GovernanceDecisionConsumer.SCHEMA_VERSION, event.eventId().toString(),
+                        "another-tenant", new byte[] {1}));
+    }
+
     private GovernanceDecisionProjectionUseCase useCase(MemoryStore store) {
         return new GovernanceDecisionProjectionUseCase(
                 (tenant, calculation) -> "tenant-a".equals(tenant) && "calc-a".equals(calculation)
