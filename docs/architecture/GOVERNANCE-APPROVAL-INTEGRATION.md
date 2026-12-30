@@ -50,6 +50,6 @@ The normal append use case still performs independent trusted actor, tenant/comp
 
 ## Delivery and remaining deployment integration
 
-The broker adapter must call `GovernanceDecisionConsumer.onMessage` and acknowledge only after the projection transaction commits. A deployment supplies the concrete v1 decoder and authoritative `CalculationSnapshotLookupPort` implementation. The current repository does not yet expose a durable calculation-snapshot read adapter or a concrete Governance JSON decoder; these remain explicit integration ports, not guessed persistence contracts.
+The broker adapter must call `GovernanceDecisionConsumer.onMessage` with the outer event ID and tenant ID as well as event type, schema version and payload. The consumer verifies the transport event ID and tenant against the decoded payload before projection, then the adapter acknowledges only after the projection transaction commits. A deployment supplies the concrete v1 decoder and authoritative `CalculationSnapshotLookupPort` implementation. The current repository does not yet expose a durable calculation-snapshot read adapter or a concrete Governance JSON decoder; these remain explicit integration ports, not guessed persistence contracts.
 
 At-least-once delivery is safe because the evidence store deduplicates the stable event ID atomically with its projection. Governance outbox publication is not proof of Syirkah projection, approval eligibility, ledger materialization, Finance posting or cash settlement.
