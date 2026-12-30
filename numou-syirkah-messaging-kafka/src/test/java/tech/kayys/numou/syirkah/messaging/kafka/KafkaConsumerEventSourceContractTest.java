@@ -74,6 +74,7 @@ class KafkaConsumerEventSourceContractTest extends AbstractConsumerEventSourceCo
         private final String dlq;
         private final String group;
         private final KafkaProducer<String, byte[]> producer = new KafkaProducer<>(producerProperties());
+        private final Map<String, Long> recordOffsets = new java.util.concurrent.ConcurrentHashMap<>();
         private KafkaConsumerEventSource source;
 
         private KafkaBrokerFixture(String topic, String dlq, String group) {
@@ -95,8 +96,9 @@ class KafkaConsumerEventSourceContractTest extends AbstractConsumerEventSourceCo
             KafkaEventHeaders.add(headers, KafkaEventHeaders.AGGREGATE_ID, event.aggregateId());
             KafkaEventHeaders.add(headers, KafkaEventHeaders.AGGREGATE_SEQUENCE, Long.toString(event.aggregateSequence()));
             KafkaEventHeaders.add(headers, KafkaEventHeaders.OCCURRED_AT, event.occurredAt().toString());
-            producer.send(new ProducerRecord<>(topic, null, event.eventId(), event.body(), headers))
+            var metadata = producer.send(new ProducerRecord<>(topic, null, event.eventId(), event.body(), headers))
                     .get(10, TimeUnit.SECONDS);
+            recordOffsets.put(event.eventId(), metadata.offset());
         }
 
         void enqueueMalformed(String eventId) throws Exception {
@@ -121,11 +123,13 @@ class KafkaConsumerEventSourceContractTest extends AbstractConsumerEventSourceCo
 
         @Override
         public boolean isAcknowledged(String eventId) throws Exception {
+            Long recordOffset = recordOffsets.get(eventId);
+            if (recordOffset == null) return false;
             try (AdminClient admin = AdminClient.create(Map.of(
                     AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, KAFKA.getBootstrapServers()))) {
-                var offsets = admin.listConsumerGroupOffsets(group).partitionsToOffsetAndMetadata()
-                        .get(10, TimeUnit.SECONDS);
-                return offsets.values().stream().anyMatch(offset -> offset.offset() > 0);
+                var committed = admin.listConsumerGroupOffsets(group).partitionsToOffsetAndMetadata()
+                        .get(10, TimeUnit.SECONDS).get(new org.apache.kafka.common.TopicPartition(topic, 0));
+                return committed != null && committed.offset() > recordOffset;
             }
         }
 
