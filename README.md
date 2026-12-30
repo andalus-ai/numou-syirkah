@@ -99,3 +99,8 @@ The broker-neutral consumer runtime provides lifecycle management, schema valida
 
 
 The JDBC persistence adapter composes consumer processing with the transactional inbox so deduplication and business writes share one PostgreSQL transaction. See [Consumer Runtime and Failure Recovery](docs/architecture/CONSUMER-RUNTIME-AND-FAILURE-RECOVERY.md).
+
+
+## Apache Kafka adapter
+
+The optional `numou-syirkah-messaging-kafka` module provides acknowledged Kafka publishing, manual-commit consumer delivery, retry and dead-letter routing. It is isolated from domain/application dependencies. See [Kafka Messaging Adapter](docs/architecture/KAFKA-MESSAGING-ADAPTER.md) and the [adapter module README](numou-syirkah-messaging-kafka/README.md).
