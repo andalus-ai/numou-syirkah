@@ -23,6 +23,7 @@ CREATE TABLE syirkah_calculation_snapshot (
     content_hash char(64) NOT NULL CHECK (content_hash ~ '^[0-9a-f]{64}$'),
     recorded_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (tenant_id, company_id, calculation_id),
+    UNIQUE (tenant_id, calculation_id),
     CHECK (length(trim(calculation_id)) > 0),
     CHECK (length(trim(agreement_id)) > 0),
     CHECK (length(trim(source_close_id)) > 0),
