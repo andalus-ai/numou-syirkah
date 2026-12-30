@@ -39,16 +39,18 @@ public final class JdbcCalculationSnapshotStore implements CalculationSnapshotSt
                      algorithm_version, sharia_policy_id, sharia_policy_version, currency_code,
                      currency_scale, net_result, result_type, loss_classification, content_hash)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT (tenant_id, company_id, calculation_id) DO NOTHING
+                    ON CONFLICT DO NOTHING
                     """)) {
                 bindSnapshot(statement, snapshot);
                 inserted = statement.executeUpdate();
             }
             if (inserted == 0) {
-                String existingHash = findHash(connection, snapshot);
-                if (!snapshot.contentHash().equals(existingHash))
+                ExistingIdentity existing = findIdentity(connection, snapshot);
+                if (existing == null
+                        || !snapshot.companyId().equals(existing.companyId())
+                        || !snapshot.contentHash().equals(existing.contentHash()))
                     throw new SnapshotIdentityConflictException(
-                            "calculation identity already exists with different immutable content");
+                            "tenant-scoped calculation identity already exists with different company or immutable content");
                 return StoreResult.ALREADY_STORED;
             }
             insertAllocations(connection, snapshot);
@@ -168,19 +170,22 @@ public final class JdbcCalculationSnapshotStore implements CalculationSnapshotSt
         }
     }
 
-    private static String findHash(Connection c, CalculationSnapshot x) throws SQLException {
+    private static ExistingIdentity findIdentity(Connection c, CalculationSnapshot x) throws SQLException {
         try (PreparedStatement s = c.prepareStatement("""
-                SELECT content_hash FROM syirkah_calculation_snapshot
-                WHERE tenant_id = ? AND company_id = ? AND calculation_id = ?
+                SELECT company_id, content_hash FROM syirkah_calculation_snapshot
+                WHERE tenant_id = ? AND calculation_id = ?
                 """)) {
-            s.setString(1, x.tenantId()); s.setString(2, x.companyId()); s.setString(3, x.calculationId());
-            try (ResultSet rows = s.executeQuery()) { return rows.next() ? rows.getString(1) : null; }
+            s.setString(1, x.tenantId()); s.setString(2, x.calculationId());
+            try (ResultSet rows = s.executeQuery()) {
+                return rows.next() ? new ExistingIdentity(rows.getString(1), rows.getString(2)) : null;
+            }
         }
     }
 
+    private record ExistingIdentity(String companyId, String contentHash) { }
+
     private static void lock(Connection c, CalculationSnapshot x) throws SQLException {
         String key = "calculation-snapshot|" + x.tenantId().length() + ":" + x.tenantId()
-                + "|" + x.companyId().length() + ":" + x.companyId()
                 + "|" + x.calculationId().length() + ":" + x.calculationId();
         try (PreparedStatement s = c.prepareStatement("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))")) {
             s.setString(1, key); s.execute();
