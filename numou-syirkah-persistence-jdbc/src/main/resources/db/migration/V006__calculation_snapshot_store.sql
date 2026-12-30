@@ -76,3 +76,21 @@ CREATE POLICY syirkah_calculation_snapshot_evidence_scope ON syirkah_calculation
 
 CREATE INDEX ix_syirkah_calculation_snapshot_agreement
  ON syirkah_calculation_snapshot (tenant_id, company_id, agreement_id, agreement_revision, period_end);
+
+-- Snapshots and their child provenance rows are append-only, including for privileged application roles.
+CREATE FUNCTION syirkah_reject_snapshot_mutation() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE EXCEPTION 'Syirkah calculation snapshots are immutable';
+END;
+$$;
+
+CREATE TRIGGER trg_syirkah_snapshot_immutable
+ BEFORE UPDATE OR DELETE ON syirkah_calculation_snapshot
+ FOR EACH ROW EXECUTE FUNCTION syirkah_reject_snapshot_mutation();
+CREATE TRIGGER trg_syirkah_snapshot_allocation_immutable
+ BEFORE UPDATE OR DELETE ON syirkah_calculation_snapshot_allocation
+ FOR EACH ROW EXECUTE FUNCTION syirkah_reject_snapshot_mutation();
+CREATE TRIGGER trg_syirkah_snapshot_evidence_immutable
+ BEFORE UPDATE OR DELETE ON syirkah_calculation_snapshot_evidence
+ FOR EACH ROW EXECUTE FUNCTION syirkah_reject_snapshot_mutation();
