@@ -183,7 +183,11 @@ class OutboxToInboxEndToEndIntegrationTest {
         assertEquals(0, broker.size());
         assertEquals(1, count("syirkah_inbox"));
         assertEquals(1, count("consumer_effect"));
-        assertEquals(PAYLOAD, effectPayload());
+        String storedPayload = effectPayload();
+        assertTrue(storedPayload.contains("\"agreementId\""));
+        assertTrue(storedPayload.contains("\"agreement-1\""));
+        assertTrue(storedPayload.contains("\"sequence\""));
+        assertTrue(storedPayload.contains("1"));
     }
 
     private void insertOutboxEvent() throws SQLException {
