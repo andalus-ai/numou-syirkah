@@ -28,6 +28,8 @@ public final class MaterializeCalculationSnapshotUseCase {
     private final ExecutionContextPort executionContext;
     private final CalculationApprovalPort approvalPolicy;
     private final AppendPartnerEconomicMovementsUseCase appendMovements;
+    private final CalculationMaterializationStore transactionalStore;
+    private final AppendPartnerEconomicMovementsUseCase.LedgerAppendAuthorizationPort transactionalAuthorization;
 
     public MaterializeCalculationSnapshotUseCase(
             ExecutionContextPort executionContext,
@@ -36,6 +38,23 @@ public final class MaterializeCalculationSnapshotUseCase {
         this.executionContext = Objects.requireNonNull(executionContext, "executionContext");
         this.approvalPolicy = Objects.requireNonNull(approvalPolicy, "approvalPolicy");
         this.appendMovements = Objects.requireNonNull(appendMovements, "appendMovements");
+        this.transactionalStore = null;
+        this.transactionalAuthorization = null;
+    }
+
+    /**
+     * Production constructor: approval evidence and ledger append are validated
+     * and committed by one transactional persistence adapter.
+     */
+    public MaterializeCalculationSnapshotUseCase(
+            ExecutionContextPort executionContext,
+            AppendPartnerEconomicMovementsUseCase.LedgerAppendAuthorizationPort authorization,
+            CalculationMaterializationStore transactionalStore) {
+        this.executionContext = Objects.requireNonNull(executionContext, "executionContext");
+        this.approvalPolicy = null;
+        this.appendMovements = null;
+        this.transactionalAuthorization = Objects.requireNonNull(authorization, "authorization");
+        this.transactionalStore = Objects.requireNonNull(transactionalStore, "transactionalStore");
     }
 
     public MaterializationResult execute(Command command) {
@@ -51,8 +70,10 @@ public final class MaterializeCalculationSnapshotUseCase {
         if (!snapshot.hasValidContentHash())
             throw new MaterializationRejectedException("calculation content hash is invalid");
 
-        approvalPolicy.assertApprovedAndEligible(
-                snapshot, application.approval(), context.actorRef(), application.requestedAt());
+        if (transactionalStore == null) {
+            approvalPolicy.assertApprovedAndEligible(
+                    snapshot, application.approval(), context.actorRef(), application.requestedAt());
+        }
 
         if (snapshot.resultType() == CalculationSnapshot.ResultType.BREAK_EVEN) {
             return new NoEconomicMovements(snapshot.calculationId(), snapshot.contentHash());
@@ -68,7 +89,13 @@ public final class MaterializeCalculationSnapshotUseCase {
                 application.idempotencyKey(), fingerprint, eventId, application.requestedAt(),
                 application.correlationId(), application.causationId(), movements);
 
-        PartnerEconomicLedgerStore.AppendReceipt receipt = appendMovements.execute(appendCommand);
+        if (transactionalStore != null) {
+            transactionalAuthorization.assertCanAppend(
+                    context.actorRef(), snapshot.agreementId(), movements);
+        }
+        PartnerEconomicLedgerStore.AppendReceipt receipt = transactionalStore != null
+                ? transactionalStore.materialize(application, appendCommand)
+                : appendMovements.execute(appendCommand);
         if (receipt.status() == PartnerEconomicLedgerStore.AppendStatus.ALREADY_APPENDED) {
             return new AlreadyMaterialized(snapshot.calculationId(), snapshot.contentHash(),
                     receipt.eventId(), receipt.firstSequence(), receipt.lastSequence());
