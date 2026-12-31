@@ -37,6 +37,13 @@ class OutboxTransportPublisherTest {
         assertEquals(2, encoded.get().schemaVersion());
         assertEquals(2, encoded.get().deliveryAttempt());
         assertEquals("evt-1", sent.get().messageKey());
+        assertEquals("tenant-1", sent.get().tenantId());
+        assertEquals("company-1", sent.get().companyId());
+        assertEquals("SyirkahArrangement", sent.get().aggregateType());
+        assertEquals("arr-1", sent.get().aggregateId());
+        assertEquals(3, sent.get().aggregateSequence());
+        assertEquals(Instant.parse("2026-01-01T00:00:00Z"), sent.get().occurredAt());
+        assertTrue(sent.get().hasCompleteEventMetadata());
     }
 
     @Test
@@ -55,6 +62,18 @@ class OutboxTransportPublisherTest {
                         envelope.eventType(), envelope.schemaVersion() + 1, new byte[]{1}),
                 message -> fail("publisher must not be called"));
         assertThrows(IllegalStateException.class, () -> adapter.publish(event()));
+    }
+
+
+    @Test
+    void rejectsCodecMetadataThatConflictsWithTheDurableEnvelope() {
+        var adapter = new OutboxTransportPublisher(
+                envelope -> new EncodedEventMessage(envelope.eventId(), "wrong-tenant", envelope.companyId(),
+                        envelope.aggregateType(), envelope.aggregateId(), envelope.aggregateSequence(),
+                        envelope.occurredAt(), "application/json", envelope.eventType(),
+                        envelope.schemaVersion(), new byte[]{1}),
+                message -> fail("publisher must not be called"));
+        assertThrows(IllegalArgumentException.class, () -> adapter.publish(event()));
     }
 
     @Test

@@ -21,25 +21,21 @@ public final class OutboxTransportPublisher implements OutboxDispatcher.EventPub
     @Override
     public void publish(OutboxDispatchPort.ClaimedEvent event) throws Exception {
         EventEnvelope envelope = EventEnvelope.from(event);
-        EncodedEventMessage message = codec.encode(envelope);
-        if (message == null) throw new IllegalStateException("event codec returned null");
-        if (!event.eventId().equals(message.messageKey())) {
+        EncodedEventMessage encoded = codec.encode(envelope);
+        if (encoded == null) throw new IllegalStateException("event codec returned null");
+        if (!event.eventId().equals(encoded.messageKey())) {
             throw new IllegalStateException("encoded message key must equal the durable event ID");
         }
-        if (!event.eventType().equals(message.eventType())
-                || event.schemaVersion() != message.schemaVersion()) {
+        if (!event.eventType().equals(encoded.eventType())
+                || event.schemaVersion() != encoded.schemaVersion()) {
             throw new IllegalStateException("encoded message type/version must match the outbox event");
         }
-        publisher.publishAndAwaitAcknowledgement(message);
+        publisher.publishAndAwaitAcknowledgement(encoded.withEnvelope(envelope));
     }
 
     @FunctionalInterface
     public interface AcknowledgedMessagePublisher {
-        /**
-         * Complete only after broker acknowledgement. A timeout is ambiguous:
-         * the broker may have accepted the message, so callers must retry with
-         * the same event ID as the message key.
-         */
+        /** Complete only after broker acknowledgement; retry with the same durable event ID. */
         void publishAndAwaitAcknowledgement(EncodedEventMessage message) throws Exception;
     }
 }
