@@ -49,9 +49,19 @@ public final class JdbcCalculationSnapshotStore implements CalculationSnapshotSt
                      algorithm_version, sharia_policy_id, sharia_policy_version, currency_code,
                      currency_scale, net_result, result_type, loss_classification, content_hash)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT DO NOTHING
                     """)) {
                 bindSnapshot(statement, snapshot);
-                statement.executeUpdate();
+                inserted = statement.executeUpdate();
+            }
+            if (inserted == 0) {
+                ExistingIdentity existing = findIdentity(connection, snapshot);
+                if (existing == null
+                        || !snapshot.companyId().equals(existing.companyId())
+                        || !snapshot.contentHash().equals(existing.contentHash()))
+                    throw new SnapshotIdentityConflictException(
+                            "tenant-scoped calculation identity already exists with different company or immutable content");
+                return StoreResult.ALREADY_STORED;
             }
             insertAllocations(connection, snapshot);
             insertEvidence(connection, snapshot);
