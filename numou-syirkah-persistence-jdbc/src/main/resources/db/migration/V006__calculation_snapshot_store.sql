@@ -23,7 +23,9 @@ CREATE TABLE syirkah_calculation_snapshot (
     content_hash char(64) NOT NULL CHECK (content_hash ~ '^[0-9a-f]{64}$'),
     recorded_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (tenant_id, company_id, calculation_id),
-    UNIQUE (tenant_id, calculation_id),
+    -- Governance subjects carry tenant + calculation ID, not company ID.
+    -- Enforce that this reference resolves to exactly one immutable snapshot.
+    CONSTRAINT uq_syirkah_calculation_snapshot_tenant_identity UNIQUE (tenant_id, calculation_id),
     CHECK (length(trim(calculation_id)) > 0),
     CHECK (length(trim(agreement_id)) > 0),
     CHECK (length(trim(source_close_id)) > 0),
@@ -72,7 +74,7 @@ CREATE POLICY syirkah_calculation_snapshot_allocation_scope ON syirkah_calculati
     AND company_id = current_setting('app.company_id', true));
 CREATE POLICY syirkah_calculation_snapshot_evidence_scope ON syirkah_calculation_snapshot_evidence
  USING (tenant_id = current_setting('app.tenant_id', true))
- WITH CHECK (tenant_id = current_setting('app.tenant_id', true)
+ WITH CHECK (tenant_id = current_setting('app.company_id', true)
     AND company_id = current_setting('app.company_id', true));
 
 CREATE INDEX ix_syirkah_calculation_snapshot_agreement
