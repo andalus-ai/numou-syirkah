@@ -72,6 +72,21 @@ class PartnerDistributionObligationTest {
     }
 
     @Test
+    void rejectsDuplicateExternalSettlementReferenceAndPrematureCancellation() {
+        var partiallySettled = obligation("100").settle(settlement("payment-1", "10", "bank-ref-1"));
+        assertThrows(IllegalArgumentException.class,
+                () -> partiallySettled.settle(settlement("payment-2", "10", "bank-ref-1")));
+
+        assertThrows(IllegalArgumentException.class, () ->
+                new PartnerDistributionObligation("obligation-2", "tenant-1", "company-1",
+                        "agreement-1", 3, "partner-1", "calc-1", HASH,
+                        "distribution-decision-1", "2027-01", new BigDecimal("100"),
+                        "IDR", 0, RECOGNIZED, null, java.util.List.of(),
+                        new PartnerDistributionObligation.Cancellation(
+                                "cancel-early", "invalid timestamp", RECOGNIZED.minusSeconds(1))));
+    }
+
+    @Test
     void obligationKeepsCalculationAndDistributionDecisionProvenance() {
         var obligation = obligation("100");
         assertEquals("calc-1", obligation.sourceCalculationId());
