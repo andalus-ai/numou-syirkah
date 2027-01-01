@@ -73,6 +73,30 @@ Call `storeFinalizedCalculation(snapshot)` before opening a Governance case. The
 
 This composition class does not create Governance cases, select a broker, provide trusted actor context, or configure Finance posting. Those remain explicit application/deployment responsibilities.
 
+
+## Atomic calculation-to-ledger materialization
+
+`JdbcCalculationMaterializationStore` implements the `CalculationMaterializationStore` port. It is the production boundary for applying a finalized calculation to the partner economic ledger.
+
+Within one PostgreSQL transaction it:
+1. sets tenant/company RLS scope;
+2. acquires the same calculation-approval advisory lock used by Governance decision projection;
+3. checks the ledger idempotency receipt first, so a previously committed command can be replayed even if its approval is later superseded;
+4. verifies that the exact immutable snapshot exists in `syirkah_calculation_snapshot` and that its agreement revision, Sharia policy, currency and content hash match;
+5. locks and verifies the current Governance decision head and its immutable decision evidence; only the exact current APPROVED decision, actor, timestamp, calculation hash, agreement revision and Sharia policy can authorize this command;
+6. calls the deployment-provided `AgreementEligibilityPort` using the same JDBC connection to validate the authoritative agreement revision, period coverage and partner eligibility;
+7. delegates the append to `JdbcPartnerEconomicLedgerStore.appendWithinTransaction`, which writes the movements, sequence, idempotency receipt and outbox event before the shared transaction commits.
+
+The agreement eligibility adapter is intentionally injected: the repository does not assume a particular agreement schema or workforce/partner persistence layout. It must not open another connection, commit, or perform eligibility checks outside the supplied transaction. Actor authorization remains a separate trusted application check and does not replace agreement/party eligibility.
+
+The adapter verifies movement count, party, amount, movement type, currency, agreement revision, provenance, deterministic movement identity, request fingerprint and event identity against the immutable calculation. A caller cannot substitute a smaller/larger allocation or reuse a calculation hash with altered movement content.
+
+The approval advisory lock serializes materialization against Governance decision supersession. A rejection that wins the lock first blocks a new append. If materialization commits first, a later rejection does not erase the historical economic movements; a retry returns the prior idempotent receipt. Corrections must use explicit compensating economic movements and the Syirkah correction/reversal workflow, not mutate the original ledger.
+
+A failed eligibility check or outbox insert rolls back the ledger sequence, movements, idempotency record and outbox event together. The integration tests exercise successful append, rejection/supersession, safe committed replay, eligibility failure rollback and forged allocation rejection.
+
+This stage creates only `PROFIT_ENTITLEMENT` or `LOSS_ALLOCATION` movements. It does not recognize a distribution liability, post a Finance journal, issue a payment instruction, or mark cash as settled.
+
 ## Runtime delivery sequence
 
 The runtime composition must:
