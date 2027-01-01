@@ -28,6 +28,11 @@ import java.time.LocalDate;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -176,6 +181,65 @@ class JdbcCalculationMaterializationStoreIntegrationTest {
                 () -> store.materialize(fixture.application, forgedCommand));
         assertEquals(0, count("syirkah_economic_movement"));
         assertEquals(0, count("syirkah_outbox"));
+    }
+
+
+    @Test
+    void concurrentRetriesMaterializeExactlyOnceAndReturnTheCanonicalReceipt() throws Exception {
+        Fixture fixture = new Fixture();
+        fixture.persistSnapshot();
+        fixture.recordDecision(CalculationApprovalEvidence.State.APPROVED, null);
+
+        CountDownLatch workersReady = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        CountDownLatch firstInsideEligibility = new CountDownLatch(1);
+        CountDownLatch releaseFirst = new CountDownLatch(1);
+        AtomicInteger eligibilityCalls = new AtomicInteger();
+        var store = new JdbcCalculationMaterializationStore(application, (connection, app, command) -> {
+            assertFalse(connection.getAutoCommit());
+            if (eligibilityCalls.incrementAndGet() == 1) {
+                firstInsideEligibility.countDown();
+                if (!releaseFirst.await(10, TimeUnit.SECONDS))
+                    throw new IllegalStateException("timed out waiting to release first materialization");
+            }
+        });
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<PartnerEconomicLedgerStore.AppendReceipt> first = executor.submit(() -> {
+                workersReady.countDown();
+                if (!start.await(10, TimeUnit.SECONDS)) throw new IllegalStateException("start gate timed out");
+                return store.materialize(fixture.application, fixture.command);
+            });
+            Future<PartnerEconomicLedgerStore.AppendReceipt> second = executor.submit(() -> {
+                workersReady.countDown();
+                if (!start.await(10, TimeUnit.SECONDS)) throw new IllegalStateException("start gate timed out");
+                return store.materialize(fixture.application, fixture.command);
+            });
+
+            assertTrue(workersReady.await(10, TimeUnit.SECONDS), "both workers must be ready");
+            start.countDown();
+            assertTrue(firstInsideEligibility.await(10, TimeUnit.SECONDS),
+                    "one transaction must reach the eligibility boundary");
+            releaseFirst.countDown();
+
+            var firstReceipt = first.get(20, TimeUnit.SECONDS);
+            var secondReceipt = second.get(20, TimeUnit.SECONDS);
+            assertEquals(firstReceipt.eventId(), secondReceipt.eventId());
+            assertEquals(1, List.of(firstReceipt, secondReceipt).stream()
+                    .filter(receipt -> receipt.status() == PartnerEconomicLedgerStore.AppendStatus.APPENDED).count());
+            assertEquals(1, List.of(firstReceipt, secondReceipt).stream()
+                    .filter(receipt -> receipt.status() == PartnerEconomicLedgerStore.AppendStatus.ALREADY_APPENDED).count());
+            assertEquals(1, eligibilityCalls.get());
+            assertEquals(1, count("syirkah_economic_movement"));
+            assertEquals(1, count("syirkah_economic_command"));
+            assertEquals(1, count("syirkah_economic_ledger_sequence"));
+            assertEquals(1, count("syirkah_outbox"));
+        } finally {
+            releaseFirst.countDown();
+            executor.shutdownNow();
+            assertTrue(executor.awaitTermination(10, TimeUnit.SECONDS));
+        }
     }
 
     private static long count(String table) {
