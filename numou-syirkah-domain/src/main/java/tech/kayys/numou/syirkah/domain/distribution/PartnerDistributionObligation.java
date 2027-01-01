@@ -55,10 +55,13 @@ public record PartnerDistributionObligation(
         if (dueAt != null && dueAt.isBefore(recognizedAt)) throw new IllegalArgumentException("dueAt cannot precede recognition");
         settlements = List.copyOf(Objects.requireNonNull(settlements, "settlements"));
         Set<String> ids = new HashSet<>();
+        Set<String> externalReferences = new HashSet<>();
         BigDecimal settled = zero(currencyScale);
         for (Settlement settlement : settlements) {
             Objects.requireNonNull(settlement, "settlement");
             if (!ids.add(settlement.settlementId())) throw new IllegalArgumentException("duplicate settlement ID");
+            if (!externalReferences.add(settlement.externalReference()))
+                throw new IllegalArgumentException("duplicate external settlement reference");
             if (!currencyCode.equals(settlement.currencyCode()) || currencyScale != settlement.currencyScale())
                 throw new IllegalArgumentException("settlement currency must match obligation");
             if (settlement.settledAt().isBefore(recognizedAt))
@@ -69,6 +72,8 @@ public record PartnerDistributionObligation(
             throw new IllegalArgumentException("settlements cannot exceed recognized obligation");
         if (cancellation != null && !settlements.isEmpty())
             throw new IllegalArgumentException("an obligation with settlements cannot be cancelled");
+        if (cancellation != null && cancellation.cancelledAt().isBefore(recognizedAt))
+            throw new IllegalArgumentException("cancellation cannot precede recognition");
     }
 
     public static PartnerDistributionObligation recognize(
