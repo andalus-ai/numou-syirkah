@@ -93,7 +93,7 @@ The adapter verifies movement count, party, amount, movement type, currency, agr
 
 The approval advisory lock serializes materialization against Governance decision supersession. A rejection that wins the lock first blocks a new append. If materialization commits first, a later rejection does not erase the historical economic movements; a retry returns the prior idempotent receipt. Corrections must use explicit compensating economic movements and the Syirkah correction/reversal workflow, not mutate the original ledger.
 
-A failed eligibility check or outbox insert rolls back the ledger sequence, movements, idempotency record and outbox event together. The integration tests exercise successful append, rejection/supersession, safe committed replay, eligibility failure rollback and forged allocation rejection.
+A failed eligibility check or outbox insert rolls back the ledger sequence, movements, idempotency record and outbox event together. The PostgreSQL integration tests exercise successful append, rejection/supersession, safe committed replay, eligibility failure rollback, forged allocation rejection, and two concurrent identical materialization requests. The concurrency test holds the first transaction inside the eligibility boundary while the second request contends for the same calculation lock; it verifies one append, one sequence advancement, one outbox event, and the same canonical receipt for both callers.
 
 This stage creates only `PROFIT_ENTITLEMENT` or `LOSS_ALLOCATION` movements. It does not recognize a distribution liability, post a Finance journal, issue a payment instruction, or mark cash as settled.
 
