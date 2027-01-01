@@ -11,6 +11,11 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -105,6 +110,12 @@ public final class JdbcCalculationMaterializationStore implements CalculationMat
         String approvalId = application.approval().approvalId();
         String source = "calculation:" + snapshot.calculationId() + ":approval:" + approvalId;
         String evidence = "syirkah-calculation://" + snapshot.calculationId() + "/" + snapshot.contentHash();
+        String expectedFingerprint = digest("append-calculation:v1", snapshot.tenantId(), snapshot.companyId(),
+                snapshot.calculationId(), snapshot.contentHash(), approvalId,
+                Long.toString(command.expectedLastSequence()));
+        String expectedEventId = "syirkah-ledger-event-" + digest("event", snapshot.contentHash(), approvalId);
+        if (!command.requestFingerprint().equals(expectedFingerprint) || !command.eventId().equals(expectedEventId))
+            throw new MaterializationConflictException("append idempotency identity is not bound to this calculation and approval");
         for (int i = 0; i < snapshot.allocations().size(); i++) {
             var allocation = snapshot.allocations().get(i);
             var movement = command.movements().get(i);
@@ -115,6 +126,9 @@ public final class JdbcCalculationMaterializationStore implements CalculationMat
                     || !movement.partyId().equals(allocation.partyId())
                     || movement.amount().compareTo(allocation.amount()) != 0
                     || movement.type() != expectedType
+                    || movement.reversalOfMovementId() != null
+                    || !movement.movementId().equals("syirkah-movement-" + digest(
+                            "movement", snapshot.contentHash(), approvalId, expectedType.name(), allocation.partyId()))
                     || !movement.currencyCode().equalsIgnoreCase(snapshot.currencyCode())
                     || movement.currencyScale() != snapshot.currencyScale()
                     || !movement.sourceReference().equals(source)
@@ -167,7 +181,7 @@ public final class JdbcCalculationMaterializationStore implements CalculationMat
         try (PreparedStatement statement = connection.prepareStatement("""
                 SELECT e.decision_id, e.calculation_hash, e.agreement_id, e.agreement_revision,
                        e.sharia_policy_id, e.sharia_policy_version, e.evidence_state,
-                       e.decided_by, e.decided_at
+                       e.decided_by, e.decided_at, c.evidence_state
                 FROM syirkah_calculation_approval_current c
                 JOIN syirkah_governance_decision_evidence e
                   ON e.tenant_id = c.tenant_id AND e.company_id = c.company_id
@@ -191,6 +205,7 @@ public final class JdbcCalculationMaterializationStore implements CalculationMat
                         || !snapshot.shariaPolicyVersion().equals(rows.getString(6))
                         || !application.approval().approvedBy().equals(rows.getString(8))
                         || !application.approval().approvedAt().equals(rows.getTimestamp(9).toInstant())
+                        || !"APPROVED".equals(rows.getString(10))
                         || application.requestedAt().isBefore(rows.getTimestamp(9).toInstant())) {
                     throw new MaterializationNotApprovedException(
                             "current Governance decision does not authorize this exact calculation");
@@ -198,6 +213,20 @@ public final class JdbcCalculationMaterializationStore implements CalculationMat
                 if (rows.next())
                     throw new MaterializationConflictException("multiple current Governance decisions found");
             }
+        }
+    }
+
+    private static String digest(String... fields) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            for (String field : fields) {
+                byte[] bytes = field.getBytes(StandardCharsets.UTF_8);
+                digest.update(ByteBuffer.allocate(Integer.BYTES).putInt(bytes.length).array());
+                digest.update(bytes);
+            }
+            return HexFormat.of().formatHex(digest.digest());
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 is unavailable", impossible);
         }
     }
 
