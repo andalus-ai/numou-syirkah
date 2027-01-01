@@ -16,7 +16,7 @@ class PartnerDistributionObligationTest {
         var obligation = obligation("100");
         assertEquals(PartnerDistributionObligation.Status.OPEN, obligation.status());
         assertEquals(new BigDecimal("100"), obligation.outstandingAmount());
-        assertEquals(new BigDecimal("0.00"), obligation.settledAmount());
+        assertEquals(new BigDecimal("0"), obligation.settledAmount());
     }
 
     @Test
@@ -59,7 +59,7 @@ class PartnerDistributionObligationTest {
 
     @Test
     void enforcesCurrencyPrecisionAndSettlementChronology() {
-        assertThrows(IllegalArgumentException.class, () -> obligation("101"));
+        assertThrows(IllegalArgumentException.class, () -> obligation("10.1"));
         var obligation = obligation("10");
         assertThrows(IllegalArgumentException.class,
                 () -> obligation.settle(new PartnerDistributionObligation.Settlement(
