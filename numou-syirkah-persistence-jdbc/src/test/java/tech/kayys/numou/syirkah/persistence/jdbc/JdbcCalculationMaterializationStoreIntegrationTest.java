@@ -199,8 +199,13 @@ class JdbcCalculationMaterializationStoreIntegrationTest {
             assertFalse(connection.getAutoCommit());
             if (eligibilityCalls.incrementAndGet() == 1) {
                 firstInsideEligibility.countDown();
-                if (!releaseFirst.await(10, TimeUnit.SECONDS))
-                    throw new IllegalStateException("timed out waiting to release first materialization");
+                try {
+                    if (!releaseFirst.await(10, TimeUnit.SECONDS))
+                        throw new IllegalStateException("timed out waiting to release first materialization");
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("materialization test interrupted", interrupted);
+                }
             }
         });
 
