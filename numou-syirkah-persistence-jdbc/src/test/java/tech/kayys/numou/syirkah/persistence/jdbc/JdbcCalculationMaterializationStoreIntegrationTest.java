@@ -1,6 +1,7 @@
 package tech.kayys.numou.syirkah.persistence.jdbc;
 
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.postgresql.ds.PGSimpleDataSource;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -78,6 +79,18 @@ class JdbcCalculationMaterializationStoreIntegrationTest {
         app.setUser("syirkah_materialization_app");
         app.setPassword("syirkah_materialization_app");
         application = app;
+    }
+
+    @BeforeEach
+    void clearTenantFixtures() throws Exception {
+        try (Connection connection = admin.getConnection(); Statement statement = connection.createStatement()) {
+            statement.executeUpdate("DELETE FROM syirkah_calculation_approval_current WHERE tenant_id = '" + TENANT + "'");
+            statement.executeUpdate("DELETE FROM syirkah_governance_decision_evidence WHERE tenant_id = '" + TENANT + "'");
+            statement.executeUpdate("DELETE FROM syirkah_economic_command WHERE tenant_id = '" + TENANT + "'");
+            statement.executeUpdate("DELETE FROM syirkah_economic_movement WHERE tenant_id = '" + TENANT + "'");
+            statement.executeUpdate("DELETE FROM syirkah_outbox WHERE tenant_id = '" + TENANT + "'");
+            statement.executeUpdate("DELETE FROM syirkah_economic_ledger_sequence WHERE tenant_id = '" + TENANT + "'");
+        }
     }
 
     @Test
