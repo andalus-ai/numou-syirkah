@@ -90,8 +90,12 @@ class PartnerEconomicLedgerTest {
 
     @Test void validatesLiabilitySettlementDoesNotExceedRecognition() {
         var ledger = new PartnerEconomicLedger("t1", "c1", "a1", "IDR", 0);
-        ledger.append(movement("m1", "p1", PartnerEconomicMovement.MovementType.DISTRIBUTION_LIABILITY_RECOGNITION, null, "50", 1));
-        ledger.append(movement("m2", "p1", PartnerEconomicMovement.MovementType.DISTRIBUTION_LIABILITY_SETTLEMENT, null, "60", 2));
+        ledger.append(movement("m0", "p1", PartnerEconomicMovement.MovementType.PROFIT_ENTITLEMENT, null, "50", 1));
+        ledger.append(new PartnerEconomicMovement("m1", "t1", "c1", "a1", 1, "p1",
+                PartnerEconomicMovement.MovementType.DISTRIBUTION_LIABILITY_RECOGNITION, null,
+                new BigDecimal("50"), "IDR", 0, "distribution-entitlement:m0", hash(),
+                "distribution-evidence", 2, NOW));
+        ledger.append(movement("m2", "p1", PartnerEconomicMovement.MovementType.DISTRIBUTION_LIABILITY_SETTLEMENT, null, "60", 3));
         assertThrows(IllegalStateException.class, () -> ledger.distributionLiability("p1"));
     }
 
