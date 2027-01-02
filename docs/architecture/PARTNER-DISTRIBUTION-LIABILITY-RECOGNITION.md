@@ -26,6 +26,10 @@ JdbcDistributionLiabilityRecognitionStore serializes on the tenant/company/agree
 
 The injected DistributionApprovalGate is mandatory. Its implementation must validate the exact current Governance decision on the supplied JDBC connection and must not open a second connection or commit. This keeps approval supersession/revocation and recognition serialized. There is intentionally no permissive default implementation.
 
+## Obligation projection
+
+The append-only partner economic ledger is the write authority for recognition, retention, reversal and later settlement facts. The existing PartnerDistributionObligation domain type is a per-party/per-decision lifecycle projection; it must be reconstructed or updated from these ledger facts by a future application adapter, not independently written as a second financial source of truth. Any future settlement adapter must append the confirmed settlement movement and advance the obligation projection in the same transaction.
+
 ## Deliberate non-goals
 
 - No Finance GL account mapping or journal posting.
