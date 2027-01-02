@@ -151,7 +151,7 @@ public record PartnerDistributionObligation(
         public Settlement {
             settlementId = required(settlementId, "settlementId");
             externalReference = required(externalReference, "externalReference");
-            amount = amount(amount, currencyScale, "amount");
+            amount = PartnerDistributionObligation.amount(amount, currencyScale, "amount");
             currencyCode = required(currencyCode, "currencyCode").toUpperCase(Locale.ROOT);
             if (!currencyCode.matches("[A-Z]{3}")) throw new IllegalArgumentException("currencyCode must be ISO-4217 form");
             Objects.requireNonNull(settledAt, "settledAt");
