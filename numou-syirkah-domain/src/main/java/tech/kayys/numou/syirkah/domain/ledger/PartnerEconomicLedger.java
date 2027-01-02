@@ -79,7 +79,7 @@ public final class PartnerEconomicLedger {
                                 || m.type() == PartnerEconomicMovement.MovementType.RETAINED_PROFIT_ALLOCATION)
                                 && ("distribution-entitlement:" + reversalTarget.movementId()).equals(m.sourceReference()))
                         .map(this::effectiveAmount).reduce(zero(), BigDecimal::add);
-                if (effectiveAmount(reversalTarget).subtract(alreadyReversed).subtract(movement.amount())
+                if (effectiveAmount(reversalTarget).subtract(movement.amount())
                         .compareTo(allocated) < 0) {
                     throw new IllegalArgumentException(
                             "profit entitlement cannot be reversed below already recognized/retained allocations");
