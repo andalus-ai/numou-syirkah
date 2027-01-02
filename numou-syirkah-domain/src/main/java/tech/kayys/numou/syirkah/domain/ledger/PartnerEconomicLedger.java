@@ -116,6 +116,30 @@ public final class PartnerEconomicLedger {
         return recognized.subtract(settled);
     }
 
+    /**
+     * Returns the still-unallocated amount of one profit entitlement.
+     * Recognition and retention movements must reference the source entitlement
+     * with sourceReference "distribution-entitlement:<movementId>".
+     */
+    public BigDecimal availableForDistribution(String entitlementMovementId) {
+        Objects.requireNonNull(entitlementMovementId, "entitlementMovementId");
+        PartnerEconomicMovement entitlement = movementsById.get(entitlementMovementId);
+        if (entitlement == null || entitlement.type() != PartnerEconomicMovement.MovementType.PROFIT_ENTITLEMENT) {
+            throw new IllegalArgumentException("source must be an existing profit entitlement movement");
+        }
+        BigDecimal allocated = movements.stream()
+                .filter(m -> m.type() == PartnerEconomicMovement.MovementType.DISTRIBUTION_LIABILITY_RECOGNITION
+                        || m.type() == PartnerEconomicMovement.MovementType.RETAINED_PROFIT_ALLOCATION)
+                .filter(m -> ("distribution-entitlement:" + entitlementMovementId).equals(m.sourceReference()))
+                .map(this::effectiveAmount)
+                .reduce(zero(), BigDecimal::add);
+        BigDecimal available = effectiveAmount(entitlement).subtract(allocated);
+        if (available.signum() < 0) {
+            throw new IllegalStateException("distribution and retention allocations exceed source entitlement");
+        }
+        return available;
+    }
+
     private BigDecimal effectiveSum(String partyId, PartnerEconomicMovement.MovementType type) {
         return movements.stream().filter(m -> m.partyId().equals(partyId) && m.type() == type)
                 .map(this::effectiveAmount).reduce(zero(), BigDecimal::add);
