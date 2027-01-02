@@ -30,7 +30,12 @@ public interface DistributionLiabilityRecognitionStore {
             causationId = required(causationId, "causationId");
             distributionDecisionId = required(distributionDecisionId, "distributionDecisionId");
             approvalEvidenceReference = required(approvalEvidenceReference, "approvalEvidenceReference");
-            allocations = List.copyOf(java.util.Objects.requireNonNull(allocations, "allocations"));
+            if (eventId.length() > 128 || idempotencyKey.length() > 256)
+                throw new IllegalArgumentException("eventId or idempotencyKey exceeds persistence limit");
+            if (!eventId.equals("syirkah-distribution-event-" + requestFingerprint))
+                throw new IllegalArgumentException("eventId must be deterministically derived from requestFingerprint");
+            allocations = List.copyOf(java.util.Objects.requireNonNull(allocations, "allocations")).stream()
+                    .sorted(java.util.Comparator.comparing(EntitlementAllocation::entitlementMovementId)).toList();
             if (allocations.isEmpty()) throw new IllegalArgumentException("at least one entitlement allocation is required");
             if (allocations.stream().map(EntitlementAllocation::entitlementMovementId).distinct().count() != allocations.size())
                 throw new IllegalArgumentException("an entitlement may appear only once per command");
@@ -44,7 +49,17 @@ public interface DistributionLiabilityRecognitionStore {
 
     record EntitlementAllocation(String entitlementMovementId, String partyId,
                                  java.math.BigDecimal liabilityAmount,
-                                 java.math.BigDecimal retainedAmount) {}
+                                 java.math.BigDecimal retainedAmount) {
+        public EntitlementAllocation {
+            entitlementMovementId = required(entitlementMovementId, "entitlementMovementId");
+            partyId = required(partyId, "partyId");
+            java.util.Objects.requireNonNull(liabilityAmount, "liabilityAmount");
+            java.util.Objects.requireNonNull(retainedAmount, "retainedAmount");
+            if (liabilityAmount.signum() < 0 || retainedAmount.signum() < 0
+                    || liabilityAmount.add(retainedAmount).signum() <= 0)
+                throw new IllegalArgumentException("liability and retained amounts must be non-negative and not both zero");
+        }
+    }
 
     record RecognitionReceipt(String eventId, long firstSequence, long lastSequence,
                               int recognizedEntitlements, int retainedEntitlements,
