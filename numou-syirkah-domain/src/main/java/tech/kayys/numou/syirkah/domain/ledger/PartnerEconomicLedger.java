@@ -73,6 +73,18 @@ public final class PartnerEconomicLedger {
             if (alreadyReversed.add(movement.amount()).compareTo(reversalTarget.amount()) > 0) {
                 throw new IllegalArgumentException("cumulative reversals exceed target movement amount");
             }
+            if (reversalTarget.type() == PartnerEconomicMovement.MovementType.PROFIT_ENTITLEMENT) {
+                BigDecimal allocated = movements.stream()
+                        .filter(m -> (m.type() == PartnerEconomicMovement.MovementType.DISTRIBUTION_LIABILITY_RECOGNITION
+                                || m.type() == PartnerEconomicMovement.MovementType.RETAINED_PROFIT_ALLOCATION)
+                                && ("distribution-entitlement:" + reversalTarget.movementId()).equals(m.sourceReference()))
+                        .map(this::effectiveAmount).reduce(zero(), BigDecimal::add);
+                if (effectiveAmount(reversalTarget).subtract(alreadyReversed).subtract(movement.amount())
+                        .compareTo(allocated) < 0) {
+                    throw new IllegalArgumentException(
+                            "profit entitlement cannot be reversed below already recognized/retained allocations");
+                }
+            }
         }
 
         // Validate the prospective event before mutating aggregate state.
