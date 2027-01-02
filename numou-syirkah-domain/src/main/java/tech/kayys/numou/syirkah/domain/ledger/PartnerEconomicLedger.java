@@ -74,10 +74,11 @@ public final class PartnerEconomicLedger {
                 throw new IllegalArgumentException("cumulative reversals exceed target movement amount");
             }
             if (reversalTarget.type() == PartnerEconomicMovement.MovementType.PROFIT_ENTITLEMENT) {
+                String entitlementReference = "distribution-entitlement:" + reversalTarget.movementId();
                 BigDecimal allocated = movements.stream()
                         .filter(m -> (m.type() == PartnerEconomicMovement.MovementType.DISTRIBUTION_LIABILITY_RECOGNITION
                                 || m.type() == PartnerEconomicMovement.MovementType.RETAINED_PROFIT_ALLOCATION)
-                                && ("distribution-entitlement:" + reversalTarget.movementId()).equals(m.sourceReference()))
+                                && entitlementReference.equals(m.sourceReference()))
                         .map(this::effectiveAmount).reduce(zero(), BigDecimal::add);
                 if (effectiveAmount(reversalTarget).subtract(movement.amount())
                         .compareTo(allocated) < 0) {
