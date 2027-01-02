@@ -42,6 +42,7 @@ public final class JdbcCalculationSnapshotStore implements CalculationSnapshotSt
                 return StoreResult.ALREADY_STORED;
             }
 
+            int inserted;
             try (PreparedStatement statement = connection.prepareStatement("""
                     INSERT INTO syirkah_calculation_snapshot
                     (tenant_id, company_id, calculation_id, agreement_id, agreement_revision,
@@ -55,10 +56,10 @@ public final class JdbcCalculationSnapshotStore implements CalculationSnapshotSt
                 inserted = statement.executeUpdate();
             }
             if (inserted == 0) {
-                ExistingIdentity existing = findIdentity(connection, snapshot);
-                if (existing == null
-                        || !snapshot.companyId().equals(existing.companyId())
-                        || !snapshot.contentHash().equals(existing.contentHash()))
+                SnapshotIdentity conflict = findIdentity(connection, snapshot.tenantId(), snapshot.calculationId());
+                if (conflict == null
+                        || !snapshot.companyId().equals(conflict.companyId())
+                        || !snapshot.contentHash().equals(conflict.contentHash()))
                     throw new SnapshotIdentityConflictException(
                             "tenant-scoped calculation identity already exists with different company or immutable content");
                 return StoreResult.ALREADY_STORED;
