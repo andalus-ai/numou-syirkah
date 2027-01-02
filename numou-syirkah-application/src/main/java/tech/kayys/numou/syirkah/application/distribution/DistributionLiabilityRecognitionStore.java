@@ -51,8 +51,12 @@ public interface DistributionLiabilityRecognitionStore {
                                  java.math.BigDecimal liabilityAmount,
                                  java.math.BigDecimal retainedAmount) {
         public EntitlementAllocation {
-            entitlementMovementId = required(entitlementMovementId, "entitlementMovementId");
-            partyId = required(partyId, "partyId");
+            java.util.Objects.requireNonNull(entitlementMovementId, "entitlementMovementId");
+            java.util.Objects.requireNonNull(partyId, "partyId");
+            if (entitlementMovementId.isBlank() || partyId.isBlank())
+                throw new IllegalArgumentException("entitlementMovementId and partyId must not be blank");
+            entitlementMovementId = entitlementMovementId.trim();
+            partyId = partyId.trim();
             java.util.Objects.requireNonNull(liabilityAmount, "liabilityAmount");
             java.util.Objects.requireNonNull(retainedAmount, "retainedAmount");
             if (liabilityAmount.signum() < 0 || retainedAmount.signum() < 0
