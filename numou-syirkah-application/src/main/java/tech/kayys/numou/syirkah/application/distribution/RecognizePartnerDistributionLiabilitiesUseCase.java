@@ -36,7 +36,9 @@ public final class RecognizePartnerDistributionLiabilitiesUseCase {
                 context.tenantId(),context.companyId(),request.agreementId(),request.currencyCode(),
                 request.currencyScale(),request.expectedLastSequence(),request.idempotencyKey(),fingerprint,eventId,
                 request.occurredAt(),request.correlationId(),request.causationId(),request.distributionDecisionId(),
-                request.approvalEvidenceReference(),request.allocations());
+                request.approvalEvidenceReference(),request.allocations().stream()
+                        .map(a -> new DistributionLiabilityRecognitionStore.EntitlementAllocation(
+                                a.entitlementMovementId(),a.partyId(),a.liabilityAmount(),a.retainedAmount())).toList());
         return store.recognize(command);
     }
 
