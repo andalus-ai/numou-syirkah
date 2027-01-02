@@ -30,7 +30,7 @@ class PartnerDistributionObligationTest {
 
         var settled = partiallySettled.settle(settlement("payment-2", "60", "bank-ref-2"));
         assertEquals(PartnerDistributionObligation.Status.SETTLED, settled.status());
-        assertEquals(new BigDecimal("0.00"), settled.outstandingAmount());
+        assertEquals(new BigDecimal("0"), settled.outstandingAmount());
     }
 
     @Test
@@ -47,7 +47,7 @@ class PartnerDistributionObligationTest {
         var obligation = obligation("100");
         var cancelled = obligation.cancel("cancel-1", "distribution withdrawn", RECOGNIZED.plusSeconds(5));
         assertEquals(PartnerDistributionObligation.Status.CANCELLED, cancelled.status());
-        assertEquals(new BigDecimal("0.00"), cancelled.outstandingAmount());
+        assertEquals(new BigDecimal("0"), cancelled.outstandingAmount());
         assertSame(cancelled, cancelled.cancel("cancel-1", "distribution withdrawn", RECOGNIZED.plusSeconds(5)));
         assertThrows(IllegalStateException.class,
                 () -> cancelled.settle(settlement("payment-1", "1", "bank-ref-1")));
