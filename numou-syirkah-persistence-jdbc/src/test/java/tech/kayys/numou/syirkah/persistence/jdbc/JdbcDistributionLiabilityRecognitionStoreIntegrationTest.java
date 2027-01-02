@@ -65,7 +65,7 @@ class JdbcDistributionLiabilityRecognitionStoreIntegrationTest {
         var store=new JdbcDistributionLiabilityRecognitionStore(application,(connection,command)->{
             assertFalse(connection.getAutoCommit());assertEquals("distribution-decision-1",command.distributionDecisionId());approvalChecks.incrementAndGet();
         });
-        var receipt=store.recognize(command("recognize-1","d".repeat(64),"distribution-event-1",1,"60.00","20.00"));
+        var receipt=store.recognize(command("recognize-1","d".repeat(64),1,"60.00","20.00"));
         assertFalse(receipt.replayed());assertEquals(2,receipt.recognizedEntitlements()+receipt.retainedEntitlements());
         assertEquals(3,receipt.lastSequence());assertEquals(1,approvalChecks.get());
         assertEquals(1,count("SELECT count(*) FROM syirkah_economic_movement WHERE movement_type='PROFIT_ENTITLEMENT'"));
@@ -77,7 +77,7 @@ class JdbcDistributionLiabilityRecognitionStoreIntegrationTest {
     @Test void rejectsOverAllocationAndRollsBackEveryWrite() {
         var store=new JdbcDistributionLiabilityRecognitionStore(application,(connection,command)->{});
         assertThrows(JdbcDistributionLiabilityRecognitionStore.RecognitionConflictException.class,
-                ()->store.recognize(command("too-much","e".repeat(64),"distribution-event-2",1,"80.00","30.00")));
+                ()->store.recognize(command("too-much","e".repeat(64),1,"80.00","30.00")));
         assertEquals(1,count("SELECT count(*) FROM syirkah_economic_movement"));
         assertEquals(1,count("SELECT count(*) FROM syirkah_outbox"));
         assertEquals(1,count("SELECT last_sequence FROM syirkah_economic_ledger_sequence"));
@@ -85,7 +85,7 @@ class JdbcDistributionLiabilityRecognitionStoreIntegrationTest {
 
     @Test void committedCommandReplayDoesNotDependOnApprovalRemainingCurrent() {
         var original=new JdbcDistributionLiabilityRecognitionStore(application,(connection,command)->{});
-        var command=command("recognize-replay","f".repeat(64),"distribution-event-replay",1,"60.00","20.00");
+        var command=command("recognize-replay","f".repeat(64),1,"60.00","20.00");
         var first=original.recognize(command);
         AtomicInteger revokedGateCalls=new AtomicInteger();
         var retry=new JdbcDistributionLiabilityRecognitionStore(application,(connection,ignored)->{
@@ -106,9 +106,9 @@ class JdbcDistributionLiabilityRecognitionStoreIntegrationTest {
     }
 
     private static DistributionLiabilityRecognitionStore.RecognitionCommand command(String key,String fingerprint,
-            String event,long expected,String liability,String retained) {
+            long expected,String liability,String retained) {
         return new DistributionLiabilityRecognitionStore.RecognitionCommand(TENANT,COMPANY,AGREEMENT,"IDR",2,
-                expected,key,fingerprint,event,NOW.plusSeconds(60),"distribution-correlation","seed-event",
+                expected,key,fingerprint,"syirkah-distribution-event-"+fingerprint,NOW.plusSeconds(60),"distribution-correlation","seed-event",
                 "distribution-decision-1","governance://distribution-decision-1",
                 List.of(new DistributionLiabilityRecognitionStore.EntitlementAllocation("profit-entitlement-1","partner-1",
                         new BigDecimal(liability),new BigDecimal(retained))));
