@@ -65,7 +65,9 @@ public final class RecognizePartnerDistributionLiabilitiesUseCase {
             correlationId=required(correlationId,"correlationId"); causationId=required(causationId,"causationId");
             distributionDecisionId=required(distributionDecisionId,"distributionDecisionId");
             approvalEvidenceReference=required(approvalEvidenceReference,"approvalEvidenceReference");
-            allocations=List.copyOf(Objects.requireNonNull(allocations));
+            allocations=Objects.requireNonNull(allocations).stream().map(a -> new Allocation(
+                    a.entitlementMovementId(), a.partyId(),
+                    exactScale(a.liabilityAmount(), currencyScale), exactScale(a.retainedAmount(), currencyScale))).toList();
             if(allocations.isEmpty()) throw new IllegalArgumentException("allocations must not be empty");
             if(allocations.stream().map(Allocation::entitlementMovementId).distinct().count()!=allocations.size())
                 throw new IllegalArgumentException("an entitlement may appear only once per recognition command");
@@ -85,6 +87,11 @@ public final class RecognizePartnerDistributionLiabilitiesUseCase {
     @FunctionalInterface public interface ExecutionContextPort {ExecutionContext current();}
     @FunctionalInterface public interface DistributionAuthorizationPort {
         void assertCanRecognize(String actorRef,String agreementId,String distributionDecisionId,List<Allocation> allocations);
+    }
+    private static BigDecimal exactScale(BigDecimal v,int scale) {
+        Objects.requireNonNull(v,"allocation amount");
+        try { return v.setScale(scale, java.math.RoundingMode.UNNECESSARY); }
+        catch (ArithmeticException e) { throw new IllegalArgumentException("allocation exceeds currency precision",e); }
     }
     private static String required(String v,String n){Objects.requireNonNull(v,n);if(v.isBlank())throw new IllegalArgumentException(n+" must not be blank");return v.trim();}
 }
