@@ -15,8 +15,30 @@ public interface DistributionLiabilityRecognitionStore {
             String distributionDecisionId, String approvalEvidenceReference,
             List<EntitlementAllocation> allocations) {
         public RecognitionCommand {
-            allocations = List.copyOf(allocations);
+            tenantId = required(tenantId, "tenantId");
+            companyId = required(companyId, "companyId");
+            agreementId = required(agreementId, "agreementId");
+            currencyCode = required(currencyCode, "currencyCode").toUpperCase(java.util.Locale.ROOT);
+            if (!currencyCode.matches("[A-Z]{3}") || currencyScale < 0 || currencyScale > 9 || expectedLastSequence < 0)
+                throw new IllegalArgumentException("invalid currency, scale or expected sequence");
+            idempotencyKey = required(idempotencyKey, "idempotencyKey");
+            requestFingerprint = required(requestFingerprint, "requestFingerprint").toLowerCase(java.util.Locale.ROOT);
+            if (!requestFingerprint.matches("[0-9a-f]{64}")) throw new IllegalArgumentException("requestFingerprint must be SHA-256 hex");
+            eventId = required(eventId, "eventId");
+            java.util.Objects.requireNonNull(occurredAt, "occurredAt");
+            correlationId = required(correlationId, "correlationId");
+            causationId = required(causationId, "causationId");
+            distributionDecisionId = required(distributionDecisionId, "distributionDecisionId");
+            approvalEvidenceReference = required(approvalEvidenceReference, "approvalEvidenceReference");
+            allocations = List.copyOf(java.util.Objects.requireNonNull(allocations, "allocations"));
             if (allocations.isEmpty()) throw new IllegalArgumentException("at least one entitlement allocation is required");
+            if (allocations.stream().map(EntitlementAllocation::entitlementMovementId).distinct().count() != allocations.size())
+                throw new IllegalArgumentException("an entitlement may appear only once per command");
+        }
+        private static String required(String value, String name) {
+            java.util.Objects.requireNonNull(value, name);
+            if (value.isBlank()) throw new IllegalArgumentException(name + " must not be blank");
+            return value.trim();
         }
     }
 
