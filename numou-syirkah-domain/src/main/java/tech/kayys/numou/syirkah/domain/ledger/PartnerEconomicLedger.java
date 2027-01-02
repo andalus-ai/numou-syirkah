@@ -59,6 +59,25 @@ public final class PartnerEconomicLedger {
         }
         if (movementsById.containsKey(movement.movementId())) throw new IllegalArgumentException("duplicate movement ID");
 
+        if (movement.type() == PartnerEconomicMovement.MovementType.DISTRIBUTION_LIABILITY_RECOGNITION
+                || movement.type() == PartnerEconomicMovement.MovementType.RETAINED_PROFIT_ALLOCATION) {
+            String prefix = "distribution-entitlement:";
+            if (!movement.sourceReference().startsWith(prefix) || movement.sourceReference().length() == prefix.length()) {
+                throw new IllegalArgumentException("distribution and retention movements must identify their source entitlement");
+            }
+            String sourceId = movement.sourceReference().substring(prefix.length());
+            PartnerEconomicMovement source = movementsById.get(sourceId);
+            if (source == null || source.type() != PartnerEconomicMovement.MovementType.PROFIT_ENTITLEMENT
+                    || !source.partyId().equals(movement.partyId())
+                    || source.agreementRevision() != movement.agreementRevision()
+                    || !source.sourceContentHash().equals(movement.sourceContentHash())) {
+                throw new IllegalArgumentException("distribution movement provenance must match its source profit entitlement");
+            }
+            if (movement.amount().compareTo(availableForDistribution(sourceId)) > 0) {
+                throw new IllegalArgumentException("distribution and retention exceed the remaining source entitlement");
+            }
+        }
+
         PartnerEconomicMovement reversalTarget = null;
         if (movement.type() == PartnerEconomicMovement.MovementType.REVERSAL) {
             reversalTarget = movementsById.get(movement.reversalOfMovementId());
@@ -72,6 +91,19 @@ public final class PartnerEconomicLedger {
             BigDecimal alreadyReversed = reversedAmounts.getOrDefault(reversalTarget.movementId(), zero());
             if (alreadyReversed.add(movement.amount()).compareTo(reversalTarget.amount()) > 0) {
                 throw new IllegalArgumentException("cumulative reversals exceed target movement amount");
+            }
+            if (reversalTarget.type() == PartnerEconomicMovement.MovementType.PROFIT_ENTITLEMENT) {
+                String entitlementReference = "distribution-entitlement:" + reversalTarget.movementId();
+                BigDecimal allocated = movements.stream()
+                        .filter(m -> (m.type() == PartnerEconomicMovement.MovementType.DISTRIBUTION_LIABILITY_RECOGNITION
+                                || m.type() == PartnerEconomicMovement.MovementType.RETAINED_PROFIT_ALLOCATION)
+                                && entitlementReference.equals(m.sourceReference()))
+                        .map(this::effectiveAmount).reduce(zero(), BigDecimal::add);
+                if (effectiveAmount(reversalTarget).subtract(movement.amount())
+                        .compareTo(allocated) < 0) {
+                    throw new IllegalArgumentException(
+                            "profit entitlement cannot be reversed below already recognized/retained allocations");
+                }
             }
         }
 
@@ -114,6 +146,30 @@ public final class PartnerEconomicLedger {
         BigDecimal settled = effectiveSum(partyId, PartnerEconomicMovement.MovementType.DISTRIBUTION_LIABILITY_SETTLEMENT);
         if (settled.compareTo(recognized) > 0) throw new IllegalStateException("distribution settlements exceed recognized liability");
         return recognized.subtract(settled);
+    }
+
+    /**
+     * Returns the still-unallocated amount of one profit entitlement.
+     * Recognition and retention movements must reference the source entitlement
+     * with sourceReference "distribution-entitlement:<movementId>".
+     */
+    public BigDecimal availableForDistribution(String entitlementMovementId) {
+        Objects.requireNonNull(entitlementMovementId, "entitlementMovementId");
+        PartnerEconomicMovement entitlement = movementsById.get(entitlementMovementId);
+        if (entitlement == null || entitlement.type() != PartnerEconomicMovement.MovementType.PROFIT_ENTITLEMENT) {
+            throw new IllegalArgumentException("source must be an existing profit entitlement movement");
+        }
+        BigDecimal allocated = movements.stream()
+                .filter(m -> m.type() == PartnerEconomicMovement.MovementType.DISTRIBUTION_LIABILITY_RECOGNITION
+                        || m.type() == PartnerEconomicMovement.MovementType.RETAINED_PROFIT_ALLOCATION)
+                .filter(m -> ("distribution-entitlement:" + entitlementMovementId).equals(m.sourceReference()))
+                .map(this::effectiveAmount)
+                .reduce(zero(), BigDecimal::add);
+        BigDecimal available = effectiveAmount(entitlement).subtract(allocated);
+        if (available.signum() < 0) {
+            throw new IllegalStateException("distribution and retention allocations exceed source entitlement");
+        }
+        return available;
     }
 
     private BigDecimal effectiveSum(String partyId, PartnerEconomicMovement.MovementType type) {

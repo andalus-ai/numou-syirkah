@@ -85,3 +85,8 @@ The optional `numou-syirkah-messaging-kafka` module provides acknowledged Kafka 
 ## Kafka production runtime
 
 The optional `numou-syirkah-messaging-runtime` module composes the Kafka provider with PostgreSQL outbox and transactional inbox adapters. It owns producer and consumer lifecycle, per-tenant/company worker configuration, shutdown ordering and health snapshots. See [Kafka Production Runtime Composition](docs/architecture/KAFKA-PRODUCTION-RUNTIME.md) and the [runtime module README](numou-syirkah-messaging-runtime/README.md).
+
+
+## Distribution liability recognition
+
+Partner profit entitlement, retained profit, recognized distribution liability and cash settlement are separate economic facts. The application module provides a distribution-recognition use case; the JDBC adapter appends payable recognition and retained-profit allocation atomically against their source entitlement, with idempotency, sequence control and outbox persistence. A mandatory transaction-bound approval gate must validate the current Governance decision before a new recognition is committed. See [Partner Distribution Liability Recognition](docs/architecture/PARTNER-DISTRIBUTION-LIABILITY-RECOGNITION.md). This stage does not post Finance journals or execute payments.

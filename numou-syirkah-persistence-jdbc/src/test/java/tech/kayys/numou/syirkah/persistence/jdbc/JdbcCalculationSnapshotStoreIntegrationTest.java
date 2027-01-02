@@ -94,12 +94,6 @@ class JdbcCalculationSnapshotStoreIntegrationTest {
 
         assertThrows(JdbcCalculationSnapshotStore.SnapshotIdentityConflictException.class,
                 () -> store.store(anotherCompany));
-    void rejectsSameCalculationIdAcrossCompaniesWithinTenant() {
-        var store = new JdbcCalculationSnapshotStore(application);
-        store.store(snapshot(TENANT, COMPANY, "calc-tenant-unique", List.of("evidence:company-a")));
-        var otherCompany = snapshot(TENANT, "another-company", "calc-tenant-unique", List.of("evidence:company-b"));
-        assertThrows(JdbcCalculationSnapshotStore.SnapshotIdentityConflictException.class,
-                () -> store.store(otherCompany));
         assertEquals(COMPANY, store.find(TENANT, "calc-tenant-unique").orElseThrow().companyId());
     }
 

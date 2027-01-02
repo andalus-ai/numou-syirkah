@@ -26,6 +26,8 @@ Every package/module must be registered in the Numou capability catalog and docu
 
 - Tenant, company and actor context must come from trusted server-side execution context; identifiers are not authorization.
 - Preserve immutable agreement revisions, calculation snapshots, approval evidence and append-only financial movements.
+- Distribution recognition must conserve each source profit entitlement: payable recognition plus retained allocation cannot exceed its effective amount. Reversals of source entitlements must not undercut existing payable/retained allocations; reverse dependent allocations first.
+- A distribution liability is not a Finance journal posting or cash settlement. Require a transaction-bound current Governance approval gate for new recognition; never accept a client-supplied approval flag or provide a permissive default.
 - Side-effecting commands require durable tenant-scoped idempotency and replay-safe semantics.
 - Financial amounts use shared Numou Money contracts; record currency, scale, rounding policy and effective date.
 - Every automatic allocation pins the agreement version, policy ID/version, calculation version/hash, source evidence and party allocation lines.
