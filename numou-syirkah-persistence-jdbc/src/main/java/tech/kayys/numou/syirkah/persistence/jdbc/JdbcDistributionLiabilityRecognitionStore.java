@@ -148,7 +148,7 @@ public final class JdbcDistributionLiabilityRecognitionStore implements Distribu
             s.setString(1,command.tenantId());s.setString(2,command.companyId());s.setString(3,command.idempotencyKey());
             try(ResultSet r=s.executeQuery()){
                 if(!r.next())return null;
-                if(!command.requestFingerprint().equals(r.getString(1)))
+                if(!command.requestFingerprint().equals(r.getString(1)) || !command.eventId().equals(r.getString(2)))
                     throw new JdbcPartnerEconomicLedgerStore.IdempotencyConflictException("distribution idempotency key was reused with different content");
                 int recognized=(int)command.allocations().stream().filter(a->a.liabilityAmount().signum()>0).count();
                 int retained=(int)command.allocations().stream().filter(a->a.retainedAmount().signum()>0).count();
@@ -159,6 +159,7 @@ public final class JdbcDistributionLiabilityRecognitionStore implements Distribu
 
     private static BigDecimal exact(BigDecimal value,int scale){
         Objects.requireNonNull(value,"allocation amount");
+        if(value.signum()<0) throw new RecognitionConflictException("allocation amounts must not be negative");
         try{return value.setScale(scale,RoundingMode.UNNECESSARY);}
         catch(ArithmeticException e){throw new RecognitionConflictException("allocation exceeds currency precision");}
     }
