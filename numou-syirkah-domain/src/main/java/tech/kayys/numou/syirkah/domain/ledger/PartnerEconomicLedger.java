@@ -59,6 +59,25 @@ public final class PartnerEconomicLedger {
         }
         if (movementsById.containsKey(movement.movementId())) throw new IllegalArgumentException("duplicate movement ID");
 
+        if (movement.type() == PartnerEconomicMovement.MovementType.DISTRIBUTION_LIABILITY_RECOGNITION
+                || movement.type() == PartnerEconomicMovement.MovementType.RETAINED_PROFIT_ALLOCATION) {
+            String prefix = "distribution-entitlement:";
+            if (!movement.sourceReference().startsWith(prefix) || movement.sourceReference().length() == prefix.length()) {
+                throw new IllegalArgumentException("distribution and retention movements must identify their source entitlement");
+            }
+            String sourceId = movement.sourceReference().substring(prefix.length());
+            PartnerEconomicMovement source = movementsById.get(sourceId);
+            if (source == null || source.type() != PartnerEconomicMovement.MovementType.PROFIT_ENTITLEMENT
+                    || !source.partyId().equals(movement.partyId())
+                    || source.agreementRevision() != movement.agreementRevision()
+                    || !source.sourceContentHash().equals(movement.sourceContentHash())) {
+                throw new IllegalArgumentException("distribution movement provenance must match its source profit entitlement");
+            }
+            if (movement.amount().compareTo(availableForDistribution(sourceId)) > 0) {
+                throw new IllegalArgumentException("distribution and retention exceed the remaining source entitlement");
+            }
+        }
+
         PartnerEconomicMovement reversalTarget = null;
         if (movement.type() == PartnerEconomicMovement.MovementType.REVERSAL) {
             reversalTarget = movementsById.get(movement.reversalOfMovementId());
