@@ -170,6 +170,7 @@ public final class JdbcCalculationSnapshotStore implements CalculationSnapshotSt
     }
 
     private static void insertEvidence(Connection c, CalculationSnapshot x) throws SQLException {
+        setScope(c, x.tenantId(), x.companyId());
         try (PreparedStatement s = c.prepareStatement("""
                 INSERT INTO syirkah_calculation_snapshot_evidence
                 (tenant_id, company_id, calculation_id, evidence_ordinal, evidence_ref)
@@ -210,10 +211,7 @@ public final class JdbcCalculationSnapshotStore implements CalculationSnapshotSt
             boolean auto = c.getAutoCommit();
             try {
                 c.setAutoCommit(false);
-                try (PreparedStatement scope = c.prepareStatement(
-                        "SELECT set_config('app.tenant_id', ?, true), set_config('app.company_id', ?, true)")) {
-                    scope.setString(1, tenant); scope.setString(2, company == null ? "" : company); scope.execute();
-                }
+                setScope(c, tenant, company == null ? "" : company);
                 T value = work.run(c); c.commit(); return value;
             } catch (RuntimeException | SQLException | Error failure) {
                 try { c.rollback(); } catch (SQLException rollback) { failure.addSuppressed(rollback); }
@@ -225,6 +223,19 @@ public final class JdbcCalculationSnapshotStore implements CalculationSnapshotSt
             }
         } catch (SQLException failure) {
             throw new PersistenceException("Unable to acquire calculation snapshot connection", failure);
+        }
+    }
+
+    private static void setScope(Connection c, String tenant, String company) throws SQLException {
+        try (PreparedStatement scope = c.prepareStatement(
+                "SELECT set_config('app.tenant_id', ?, true), set_config('app.company_id', ?, true)")) {
+            scope.setString(1, tenant);
+            scope.setString(2, company);
+            try (ResultSet rows = scope.executeQuery()) {
+                if (!rows.next() || !tenant.equals(rows.getString(1)) || !company.equals(rows.getString(2))) {
+                    throw new SQLException("unable to establish calculation snapshot tenant/company RLS scope");
+                }
+            }
         }
     }
 
