@@ -45,7 +45,8 @@ public final class RecognizePartnerDistributionLiabilitiesUseCase {
             MessageDigest d=MessageDigest.getInstance("SHA-256");
             List<String> fields=new java.util.ArrayList<>(List.of("syirkah-distribution-recognition:v1",
                     c.tenantId(),c.companyId(),r.agreementId(),r.currencyCode(),Integer.toString(r.currencyScale()),
-                    r.idempotencyKey(),r.distributionDecisionId(),r.approvalEvidenceReference()));
+                    r.idempotencyKey(),r.distributionDecisionId(),r.approvalEvidenceReference(),
+                    r.occurredAt().toString(),r.correlationId(),r.causationId()));
             r.allocations().stream().sorted(java.util.Comparator.comparing(Allocation::entitlementMovementId))
                     .forEach(a->{fields.add(a.entitlementMovementId());fields.add(a.partyId());
                         fields.add(a.liabilityAmount().toPlainString());fields.add(a.retainedAmount().toPlainString());});
